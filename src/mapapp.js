@@ -12,8 +12,11 @@ import { putBlob, getBlob, deleteBlob, loadJSON, saveJSON, blobToDataURL, dataUR
 import { area, perimeter, polylineLength, dist, centroid, pointInPolygon, nearestOnPolyline, offsetPolygon, simplify, rectangleFrom, minDistance, bufferLine, convexHull } from './geometry/polygon.js';
 import { fetchOSM, fetchBuildingAt } from './osm.js';
 import { generateVectors } from './autogen.js';
-import { requiredProtection } from './summary.js';
-import { initPanel, goTo, setStepStates, STEP_OF } from './panel.js';
+import { requiredProtection, isoDesignation, ISO_CLASS } from './summary.js';
+import { loadCatalogue, findProducts, judgeProduct, sectionNeeds, sectionKey, specOf, specText, needText } from './products.js';
+import { mountFinder, copySpec } from './finder.js';
+import { initPanel, goTo, showStep, setStepStates, STEP_OF } from './panel.js';
+import { speedProfile, routePoints, pointAt, colourRuns } from './profile.js';
 
 const KEY_PROJECT = 'vda-map-project-v1', KEY_MAPTILER = 'vda-maptiler-key', KEY_CALC = 'vda-tool-state-v1';
 const $ = (id) => document.getElementById(id);
@@ -63,6 +66,9 @@ const map = new maplibregl.Map({
   center: project.view.center, zoom: project.view.zoom, maxZoom: 22, attributionControl: { compact: true },
 });
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: false }), 'top-right');
+const geo = new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, fitBoundsOptions: { maxZoom: 18 }, showUserLocation: true });
+map.addControl(geo, 'top-right');
+geo.on('error', () => toast('Your location is not available. Allow location for this site in the browser, then try again.'));
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 140 }), 'bottom-left');
 map.on('moveend', () => { const c = map.getCenter(); project.view = { center: [c.lng, c.lat], zoom: map.getZoom() }; save(); });
 map.on('zoomend', () => { if (selected) renderAll(true); }); // "add point" dots depend on zoom
@@ -78,7 +84,8 @@ function basemapSource(kind) {
   return { type: 'raster', tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 19, attribution: '© OpenStreetMap contributors' };
 }
 function setBasemap(kind) {
-  if (kind === 'satellite' && !mtKey) { $('search-status').textContent = 'Satellite needs a MapTiler key (see below). Showing streets.'; kind = 'streets'; $('basemap').value = 'streets'; }
+  if (kind === 'satellite' && !mtKey) { toast('Satellite needs a map key (Site step). Showing the street map.'); kind = 'streets'; }
+  for (const b of $('basemap').children) { const on = b.dataset.base === kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
   if (map.getLayer('base')) map.removeLayer('base');
   if (map.getSource('base')) map.removeSource('base');
   const src = basemapSource(kind);
@@ -103,7 +110,7 @@ function setBuildingSource() {
 const EMPTY = { type: 'FeatureCollection', features: [] };
 map.on('load', () => {
   map.addLayer({ id: 'plan-anchor', type: 'background', paint: { 'background-opacity': 0 } }); // keeps plan above basemap
-  for (const id of ['osm', 'obstacle', 'asset', 'lop', 'req', 'raw', 'path', 'handles', 'mids', 'temp', 'picks', 'snap']) map.addSource(id, { type: 'geojson', data: EMPTY });
+  for (const id of ['osm', 'obstacle', 'asset', 'lop', 'req', 'raw', 'path', 'speed', 'handles', 'mids', 'temp', 'picks', 'snap']) map.addSource(id, { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'osm-fill', type: 'fill', source: 'osm', paint: { 'fill-color': ['case', ['get', 'excluded'], '#2a9d8f', ['get', 'water'], '#1d6fd6', '#6b7280'], 'fill-opacity': ['case', ['get', 'sel'], 0.55, ['get', 'excluded'], 0.15, 0.3] } });
   map.addLayer({ id: 'osm-line', type: 'line', source: 'osm', paint: { 'line-color': ['case', ['get', 'excluded'], '#2a9d8f', '#4b5563'], 'line-width': ['case', ['get', 'sel'], 2.5, 0.8], 'line-dasharray': [1, 0] } });
   map.addLayer({ id: 'obstacle-fill', type: 'fill', source: 'obstacle', paint: { 'fill-color': '#7c3aed', 'fill-opacity': ['case', ['get', 'sel'], 0.5, 0.3] } });
@@ -118,9 +125,13 @@ map.on('load', () => {
   map.addLayer({ id: 'asset-casing', type: 'line', source: 'asset', layout: { 'line-join': 'round' }, paint: { 'line-color': casingColour(), 'line-width': ['case', ['get', 'sel'], 7, 5], 'line-opacity': 0.85 } });
   map.addLayer({ id: 'asset-line', type: 'line', source: 'asset', layout: { 'line-join': 'round' }, paint: { 'line-color': ASSET_COLOUR, 'line-width': ['case', ['get', 'sel'], 3.5, 2.5] } });
   map.addLayer({ id: 'raw', type: 'line', source: 'raw', paint: { 'line-color': '#555', 'line-width': 1.5, 'line-dasharray': [2, 2], 'line-opacity': 0.8 } });
-  map.addLayer({ id: 'path-casing', type: 'line', source: 'path', filter: ['!=', ['get', 'status'], 'rejected'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#fff', 'line-width': ['case', ['get', 'sel'], 9, 6] } });
+  map.addLayer({ id: 'path-casing', type: 'line', source: 'path', filter: ['!=', ['get', 'status'], 'rejected'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': casingColour(), 'line-width': ['case', ['get', 'sel'], 9, 6] } });
   map.addLayer({ id: 'path', type: 'line', source: 'path', filter: ['==', ['get', 'status'], 'firm'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'sel'], 6, 3.5] } });
   map.addLayer({ id: 'path-sugg', type: 'line', source: 'path', filter: ['==', ['get', 'status'], 'suggested'], layout: { 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': ['case', ['get', 'sel'], 6, 3.5], 'line-dasharray': [1.5, 1] } });
+  // The selected route, coloured by the speed reached at each point along it.
+  map.addLayer({ id: 'speed', type: 'line', source: 'speed', layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'colour'], 'line-width': 6 } });
+  map.addImage('arrow', arrowImage(), { pixelRatio: 2 });
+  map.addLayer({ id: 'path-arrow', type: 'symbol', source: 'path', filter: ['!=', ['get', 'status'], 'rejected'], layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': 'arrow', 'icon-allow-overlap': true, 'icon-size': ['case', ['get', 'sel'], 1, 0.75] } });
   map.addLayer({ id: 'path-rej', type: 'line', source: 'path', filter: ['==', ['get', 'status'], 'rejected'], paint: { 'line-color': '#888', 'line-width': 2, 'line-opacity': 0.5, 'line-dasharray': [1, 2] } });
   map.addLayer({ id: 'lop-line', type: 'line', source: 'lop', filter: ['==', '$type', 'LineString'], paint: { 'line-color': '#e63946', 'line-width': ['case', ['get', 'sel'], 7, 5] } });
   map.addLayer({ id: 'lop-req', type: 'line', source: 'req', paint: { 'line-color': ['get', 'colour'], 'line-width': 7 } });
@@ -131,8 +142,7 @@ map.on('load', () => {
   map.addLayer({ id: 'handles', type: 'circle', source: 'handles', paint: { 'circle-radius': ['case', ['get', 'coarse'], 10, 6], 'circle-color': ['case', ['get', 'sel'], '#e0a100', '#fff'], 'circle-stroke-color': '#1d3557', 'circle-stroke-width': 2.5 } });
   map.addLayer({ id: 'snap', type: 'circle', source: 'snap', paint: { 'circle-radius': 9, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#e0a100', 'circle-stroke-width': 3 } });
   map.addLayer({ id: 'picks', type: 'circle', source: 'picks', paint: { 'circle-radius': 6, 'circle-color': ['get', 'colour'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2 } });
-  $('basemap').value = project.basemap || 'streets';
-  setBasemap($('basemap').value);
+  setBasemap(project.basemap || 'streets');
   setBuildingSource();
   restorePlan().then(renderAll);
 });
@@ -146,6 +156,28 @@ function hatchImage(colour) {
   g.strokeStyle = colour; g.lineWidth = 2.5; g.globalAlpha = 0.75;
   for (const o of [-n, 0, n]) { g.beginPath(); g.moveTo(o, n); g.lineTo(o + n, 0); g.stroke(); }
   return g.getImageData(0, 0, n, n);
+}
+
+// A small chevron pointing along the route, so its direction is plain.
+function arrowImage() {
+  const n = 28, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round';
+  for (const [w, col] of [[9, '#000'], [4.5, '#fff']]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(10, 7); g.lineTo(18, 14); g.lineTo(10, 21); g.stroke(); }
+  return g.getImageData(0, 0, n, n);
+}
+
+// ---------- messages on the map ----------
+// Status lines live in the panel beside their buttons. When that line cannot be seen (another
+// step is open, the panel is hidden, or a phone is showing the details sheet) it shows here too.
+let toastTimer;
+function toast(text) {
+  const el = $('toast'); clearTimeout(toastTimer);
+  el.textContent = text; el.hidden = !text;
+  if (text && !text.endsWith('…')) toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
+}
+const canSee = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && el.contains(document.elementFromPoint(b.left + 8, b.top + 6)); };
+for (const id of ['osm-status', 'ag-status', 'plan-status', 'vec-clear-status', 'proj-status']) {
+  new MutationObserver(() => { if (canSee($(id))) $('toast').hidden = true; else toast($(id).textContent); }).observe($(id), { childList: true, characterData: true, subtree: true });
 }
 
 // ---------- plan overlay ----------
@@ -334,20 +366,27 @@ $('pick-form').addEventListener('submit', (e) => {
 $('pick-cancel').addEventListener('click', cancelMode);
 
 // ---------- history (undo) ----------
-const history = [];
+const history = [], future = [];
+const snapshot = () => JSON.stringify({ assets: project.assets, lops: project.lops, vectors: project.vectors, obstacles: project.obstacles, osmExcluded: project.osmExcluded, vectorCounter: project.vectorCounter });
 function pushHistory() {
-  history.push(JSON.stringify({ assets: project.assets, lops: project.lops, vectors: project.vectors, obstacles: project.obstacles, osmExcluded: project.osmExcluded, vectorCounter: project.vectorCounter }));
+  history.push(snapshot()); future.length = 0;
   if (history.length > 50) history.shift();
 }
-function undo() {
-  if (mode?.points?.length) { mode.points.pop(); renderTemp(); return; }
+function stepHistory(from, to) {
   if (guard()) return;
-  const snap = history.pop();
-  if (!snap) { $('osm-status').textContent = 'Nothing to undo.'; return; }
+  const snap = from.pop();
+  if (!snap) return;
+  to.push(snapshot());
   Object.assign(project, JSON.parse(snap));
   if (!findItem(selected)) selected = null; // keep the selection when the shape still exists
   selectedVertex = null; save(); renderAll();
 }
+function undo() {
+  if (mode?.points?.length) { mode.points.pop(); renderTemp(); return; }
+  stepHistory(history, future);
+}
+const redo = () => { if (!mode) stepHistory(future, history); };
+$('redo').addEventListener('click', redo);
 $('undo').addEventListener('click', undo);
 
 // ---------- tools ----------
@@ -358,12 +397,15 @@ const TOOLS = {
   'lop-draw': { kind: 'draw', what: 'lop', min: 2, title: 'Draw the line of protection', hint: 'Tap along the line where vehicles must be stopped.' },
   'lop-loop': { kind: 'draw', what: 'lop', min: 3, closed: true, title: 'Draw a closed line of protection', hint: 'Tap round the protected area. The loop closes itself when you finish.' },
   'obstacle-draw': { kind: 'draw', what: 'obstacle', min: 3, closed: true, title: 'Draw an obstacle', hint: 'Something a vehicle cannot pass through: a wall, an existing rated barrier, water.' },
+  'measure': { kind: 'draw', what: 'measure', min: 2, title: 'Measure', hint: 'Tap points on the map. Tap back near the first point to measure an area.' },
   'vector-draw': { kind: 'draw', what: 'vector', min: 2, title: 'Draw an attack vector', hint: 'Start where the attack could begin and finish across the line of protection.' },
 };
 document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => startTool(b.dataset.tool, b)));
-function startTool(name, button) {
-  if (guard()) return;
-  cancelMode();
+function startTool(name, button = document.querySelector(`[data-tool="${name}"]`)) {
+  if (name !== 'measure' && guard()) return;
+  const again = mode?.tool === name; cancelMode();
+  if (again) return; // pressing the tool again puts it down
+  selected = null; selectedVertex = null; renderAll();
   const t = TOOLS[name];
   mode = { ...t, tool: name, points: [] };
   document.body.classList.add('drawing');
@@ -373,6 +415,7 @@ function startTool(name, button) {
   $('db-title').textContent = t.title;
   $('db-hint').textContent = t.hint;
   $('db-undo').hidden = $('db-finish').hidden = t.kind === 'tap' || !!t.rect;
+  $('db-finish').hidden ||= name === 'measure'; $('db-cancel').textContent = name === 'measure' ? 'Done' : 'Cancel';
   if (t.kind === 'tap' && !project.osm && !map.getLayer('mt-building')) loadOSM(map.getCenter());
   renderTemp();
 }
@@ -424,6 +467,7 @@ function showSnap(s) {
 
 // ---------- drawing ----------
 function drawClick(e) {
+  if (mode.done) { mode.points = []; mode.closed = mode.done = false; } // a finished area: start another
   const pts = mode.points;
   if (!pts.length) ensureFrame(e.lngLat); // never re-anchor mid-drawing: earlier points use the frame
   const s = snap(e.lngLat);
@@ -432,6 +476,7 @@ function drawClick(e) {
     if (Math.hypot(last.x - e.point.x, last.y - e.point.y) < 4) return; // second click of a double-click
     // Tapping the first point closes a shape.
     const first = map.project(toLL(pts[0]));
+    if (mode.what === 'measure' && pts.length >= 3 && Math.hypot(first.x - e.point.x, first.y - e.point.y) < SNAP_PX()) { mode.closed = mode.done = true; renderTemp(); return; }
     if (mode.closed && pts.length >= mode.min && Math.hypot(first.x - e.point.x, first.y - e.point.y) < SNAP_PX()) { finishDraw(); return; }
   }
   pts.push(s.p);
@@ -439,7 +484,7 @@ function drawClick(e) {
   renderTemp();
 }
 function finishDraw() {
-  if (!mode || mode.kind !== 'draw') return;
+  if (!mode || mode.kind !== 'draw' || mode.what === 'measure') return;
   const { what, min } = mode;
   let points = mode.points;
   if (points.length < min) { $('db-hint').textContent = `Add at least ${min} points first, or cancel.`; return; }
@@ -453,14 +498,14 @@ function finishDraw() {
     project.vectors.push(v); selected = { kind: 'vector', id: v.id };
   }
   selectedVertex = null;
-  cancelMode(); save(); renderAll();
+  cancelMode(); save(); renderAll(); revealDetail();
 }
 let mouseLL = null;
 function renderTemp() {
   if (!mode || mode.kind !== 'draw') { setData('temp', EMPTY); if (mode?.kind === 'tap') $('db-measure').textContent = ''; return; }
   let pts = mode.points.slice();
-  const cursor = mouseLL ? snap(mouseLL).p : null;
-  if (cursor) pts.push(cursor);
+  const cursor = mouseLL && !mode.done && !matchMedia('(pointer: coarse)').matches ? snap(mouseLL).p : null;
+  if (cursor && !(pts.length && dist(cursor, pts[pts.length - 1]) < 0.05)) pts.push(cursor);
   if (mode.rect && pts.length === 3) pts = rectangleFrom(pts[0], pts[1], pts[2]);
   const coords = pts.map(toLL);
   const ring = mode.closed && coords.length > 2 ? [...coords, coords[0]] : coords;
@@ -517,9 +562,12 @@ async function tapBuilding(lngLat) {
   const a = { id: uid('ast'), name: `Asset ${project.assets.length + 1}`, points: outline.map((q) => ({ x: q.x, y: q.y })), ...(osmId != null ? { osmId } : {}) };
   project.assets.push(a);
   selected = { kind: 'asset', id: a.id };
-  cancelMode(); save(); renderAll();
+  cancelMode(); save(); renderAll(); revealDetail();
   if (note) $('osm-status').textContent = note;
+  if ($('quick').checked && !project.lops.length) await findRoutes(); // adds the line, then searches
 }
+try { $('quick').checked = localStorage.getItem('vda-quick') !== '0'; } catch { /* ignore */ }
+$('quick').addEventListener('change', (e) => { try { localStorage.setItem('vda-quick', e.target.checked ? '1' : '0'); } catch { /* ignore */ } });
 
 // The tile building under a point: its outline pieces (more than one if the tiles split it).
 function tileBuildingAt(lngLat) {
@@ -587,7 +635,7 @@ $('lop-auto').addEventListener('click', () => {
   const l = makeStandoffLop(a, d);
   project.lops.push(l);
   selected = { kind: 'lop', id: l.id }; selectedVertex = null;
-  save(); renderAll();
+  save(); renderAll(); revealDetail();
 });
 
 // A closed line of protection at the standoff round an asset.
@@ -677,7 +725,8 @@ map.on('touchstart', 'handles', () => { if (drag && !drag.from) { const it = fin
 
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (mode?.points?.length) { mode.points.pop(); renderTemp(); } else undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); return; }
   if (mode?.kind === 'draw' && !typing) {
     if (e.key === 'Enter') { e.preventDefault(); finishDraw(); }
     if (e.key === 'Escape') cancelMode();
@@ -685,6 +734,14 @@ document.addEventListener('keydown', (e) => {
   } else if ((mode?.kind === 'pick' || mode?.kind === 'tap' || mode?.kind === 'cap') && e.key === 'Escape') cancelMode();
   else if (!mode && !typing && selected && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); if (selectedVertex != null) deleteVertex(); else deleteSelected(); }
   else if (!mode && selected && e.key === 'Escape') { selected = null; selectedVertex = null; renderAll(); }
+  else if (!mode && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const k = e.key.toLowerCase(), v = selected?.kind === 'vector' ? findItem(selected) : null;
+    if (k === 'f') fitSite();
+    else if (k === 'm') startTool('measure');
+    else if (v && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); stepVector(k === 'arrowright' ? 1 : -1); }
+    else if (v && k === 'a' && v.source === 'generated' && v.status !== 'accepted') review(v, 'accepted');
+    else if (v && k === 'r' && v.source === 'generated' && v.status !== 'rejected') { e.preventDefault(); $('d-reject')?.click(); }
+  }
 });
 
 const MIN_POINTS = { asset: 3, obstacle: 3, lop: 2, vector: 2 };
@@ -740,6 +797,7 @@ function pathCoords(pieces) {
 
 let tags = [], segTags = [], assetTags = [], secTags = [], capTags = [];
 let sections = [];
+let profile = null; // the selected route's shape and speeds, for the map colours and the chart
 // A point well inside the polygon for its label: the point furthest from every edge (searched on
 // a coarse grid, then refined), so L- and U-shaped buildings get a label in their widest part.
 function labelPoint(poly) {
@@ -761,6 +819,8 @@ function labelPoint(poly) {
 function renderAll(fast) {
   if (!map.getSource('path')) return;
   results = new Map(project.vectors.map((v) => [v.id, compute(v)]));
+  if (selected?.kind === 'vector') map.keyboard.disable(); else map.keyboard.enable(); // arrow keys then step through the routes
+  $('undo').disabled = !history.length; $('redo').disabled = !future.length;
   $('vec-clear-sugg').disabled = !project.vectors.some((v) => v.status === 'suggested');
   $('vec-clear-all').disabled = !project.vectors.length;
   sections = requiredProtection(project.lops, project.vectors.map((v) => ({ vector: v, result: results.get(v.id) })));
@@ -785,6 +845,14 @@ function renderAll(fast) {
   }
   setData('raw', { type: 'FeatureCollection', features: raw });
   setData('path', { type: 'FeatureCollection', features: path });
+  // The selected route shows the speed building along it.
+  const sv = selected?.kind === 'vector' ? results.get(selected.id) : null;
+  profile = null;
+  if (sv?.speeds && sv.pieces?.length) {
+    const v = findItem(selected), route = routePoints(sv.pieces), rows = speedProfile(sv.sections, startArg(v.start, v.entryKph));
+    profile = { route, rows, total: rows[rows.length - 1].at };
+  }
+  setData('speed', { type: 'FeatureCollection', features: profile ? colourRuns(profile.route, profile.rows, bandColour).map((q) => line(q.points.map(toLL), { colour: q.colour })) : [] });
   const item = findItem(selected);
   const coarse = matchMedia('(pointer: coarse)').matches;
   const editable = item && selected.kind !== 'osm';
@@ -806,7 +874,9 @@ function renderAll(fast) {
   if (item && selected.kind !== 'vector') {
     const allEdges = item.points.map((p, i) => [p, item.points[i + 1] ?? (selected.kind !== 'lop' || item.closed ? item.points[0] : null)]).filter((e) => e[1]);
     if (allEdges.length <= 40) for (const [a, b] of allEdges) {
-      const L = dist(a, b); if (L < 2 || L / mpp < 70) continue; // only where the label fits on screen
+      const L = dist(a, b), mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (L < 2 || L / mpp < 70) continue; // only where the label fits on screen
+      if (sections.some((x) => dist(midpointOf(x.points), mid) / mpp < 44)) continue; // a section's own label is here
       const el = document.createElement('div'); el.className = 'seg-tag'; el.textContent = `${L.toFixed(1)} m`;
       segTags.push(new maplibregl.Marker({ element: el }).setLngLat(toLL({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })).addTo(map));
     }
@@ -816,13 +886,14 @@ function renderAll(fast) {
   for (const v of project.vectors) {
     const r = results.get(v.id);
     if (!r.speeds || v.status === 'rejected') continue;
-    if (v.status === 'suggested' && !(selected?.kind === 'vector' && selected.id === v.id)) continue; // keeps the map readable
+    // One label when a route is open, and none for suggestions otherwise: keeps the map readable.
+    if (selected?.kind === 'vector' ? selected.id !== v.id : v.status === 'suggested') continue;
     const el = document.createElement('div');
     el.className = 'speed-tag'; el.style.setProperty('--c', bandColour(r.worst));
     el.textContent = `${v.name} · ${Math.round(conv(r.worst))}`;
     el.title = `${v.name}: up to ${Math.round(conv(r.worst))} ${unitName()} at the line of protection`;
     el.addEventListener('click', (ev) => { ev.stopPropagation(); selected = { kind: 'vector', id: v.id }; renderAll(); });
-    tags.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -6] }).setLngLat(toLL(r.crossing.point)).addTo(map));
+    tags.push(new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -13] }).setLngLat(toLL(r.crossing.point)).addTo(map));
   }
   // Required protection: each LoP section coloured by the impact speed it must resist.
   setData('req', { type: 'FeatureCollection', features: frame ? sections.filter((x) => x.worst != null).map((x) => line(x.points.map(toLL), { colour: bandColour(x.worst) })) : [] });
@@ -856,31 +927,98 @@ function renderAll(fast) {
     assetTags.push(new maplibregl.Marker({ element: el }).setLngLat(toLL(labelPoint(a.points))).addTo(map));
   }
   if (fast) { renderDetail(); return; }
-  renderPlanFacts(); renderList(); renderDetail(); renderProject(); renderReq(); renderChecklist(); renderLock();
+  renderPlanFacts(); renderList(); renderDetail(); renderProject(); renderReq(); renderProducts(); renderChecklist(); renderLock();
 }
 function setData(id, data) { const s = map.getSource(id); if (s) s.setData(data); }
 
 function renderList() {
   $('vec-count').textContent = project.vectors.length ? `${project.vectors.length}` : '';
   $('unit').value = project.settings.unit;
-  const order = (v) => (v.status === 'rejected' ? 1 : 0);
-  $('vec-list').innerHTML = [...project.vectors].sort((a, b) => order(a) - order(b) || (results.get(b.id)?.worst || 0) - (results.get(a.id)?.worst || 0)).map((v) => {
-    const r = results.get(v.id);
-    const val = r?.speeds ? `${Math.round(conv(r.worst))} ${unitName()}` : '—';
-    const badge = v.status === 'suggested' ? '<span class="badge sugg">suggested</span>' : v.status === 'accepted' ? '<span class="badge acc">accepted</span>' : v.status === 'rejected' ? '<span class="badge rej">rejected</span>' : '';
-    return `<li class="${v.status === 'rejected' ? 'rejected' : ''}"><button data-vec="${v.id}" class="${selected?.kind === 'vector' && selected.id === v.id ? 'sel' : ''}"><span class="sw" style="background:${r?.speeds ? bandColour(r.worst) : '#bbb'}"></span><span>${esc(v.name)}${badge}</span><span class="v">${val}</span></button></li>`;
-  }).join('') || '<li class="hint">No vectors yet. Add a line of protection, then press "Find attack vectors" or draw one yourself.</li>';
+  const waiting = pendingVectors();
+  $('review-bar').hidden = !waiting.length || project.locked;
+  $('review-count').textContent = `${waiting.length} to review`;
+  const row = (v) => {
+    const r = results.get(v.id), sec = sectionOf(r);
+    const val = r?.speeds ? `${Math.round(conv(r.worst))}` : '–';
+    const badge = v.status === 'suggested' ? '<span class="badge sugg">to review</span>' : v.status === 'rejected' ? '<span class="badge rej">rejected</span>' : '';
+    const sub = r?.speeds ? [sec ? `Section ${sec.label}` : '', `${Math.round(r.runUp)} m run-up`, `${Math.round(r.crossing.angle)}°`].filter(Boolean).join(' · ') : r?.errors?.[0] || '';
+    return `<li class="${v.status === 'rejected' ? 'rejected' : ''}"><button data-vec="${v.id}" class="${selected?.kind === 'vector' && selected.id === v.id ? 'sel' : ''}"><span class="sw" style="background:${r?.speeds ? bandColour(r.worst) : '#777'}"></span><span><b>${esc(v.name)}</b>${badge}<small>${esc(sub)}</small></span><span class="v"><b>${val}</b> ${unitName()}</span></button></li>`;
+  };
+  $('vec-list').innerHTML = listed().map(row).join('') || '<li class="hint">No routes yet.</li>';
 }
-$('vec-list').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-vec]'); if (!b) return;
-  selected = { kind: 'vector', id: b.dataset.vec }; selectedVertex = null; renderAll(); revealDetail();
+// The order routes are listed and stepped through: fastest first, rejected last.
+const listed = () => { const last = (v) => (v.status === 'rejected' ? 1 : 0); return [...project.vectors].sort((a, b) => last(a) - last(b) || (results.get(b.id)?.worst || 0) - (results.get(a.id)?.worst || 0)); };
+const pendingVectors = () => listed().filter((v) => v.status === 'suggested');
+const sectionOf = (r) => (r?.crossing ? sections.find((x) => x.lopId === r.crossing.lopId && x.edges.includes(r.crossing.lopSegment)) : null);
+function openVector(v) {
+  selected = { kind: 'vector', id: v.id }; selectedVertex = null; renderAll();
+  $('detail-box').scrollTop = 0;
+  const site = project.lops.find((l) => l.id === results.get(v.id)?.crossing?.lopId);
+  showPoints([...routeOf(v), ...(site?.points || [])], true);
+}
+function stepVector(by) {
+  const all = listed(), i = all.findIndex((v) => v.id === selected?.id);
+  if (all.length) openVector(all[(i + by + all.length) % all.length]);
+}
+// Accept or reject a suggestion, then open the next one waiting.
+function review(v, status, reason = '') {
+  if (guard()) return;
+  const order = pendingVectors(), at = order.findIndex((x) => x.id === v.id);
+  pushHistory(); v.status = status; v.statusReason = reason; save();
+  const next = at >= 0 ? order[at + 1] || order[at - 1] : null;
+  if (next) { openVector(next); return; }
+  if (at >= 0) { selected = null; renderAll(); fitAll = true; fitSite(); showStep('results'); toast('All routes reviewed. This is what each section must stop.'); return; }
+  renderAll();
+}
+$('review-go').addEventListener('click', () => { const v = pendingVectors()[0]; if (v) openVector(v); });
+$('review-all').addEventListener('click', () => {
+  if (guard()) return;
+  const all = pendingVectors(); if (!all.length) return;
+  pushHistory(); all.forEach((v) => { v.status = 'accepted'; v.statusReason = ''; });
+  if (selected?.kind === 'vector') selected = null;
+  save(); renderAll();
+  $('vec-clear-status').textContent = `Accepted ${all.length} route${all.length === 1 ? '' : 's'}. Undo takes it back.`;
 });
-// The details of what is selected float over the map (a sheet at the bottom on phones), so the
-// panel keeps its place. Nothing to scroll; kept as a hook for selection changes.
-function revealDetail() {}
+$('vec-list').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-vec]'), v = b && project.vectors.find((x) => x.id === b.dataset.vec);
+  if (v) openVector(v);
+});
+// The details of what is selected float over the map (a sheet at the bottom on phones).
+// If the card would cover the shape it describes, the map moves over.
+function revealDetail() {
+  const item = findItem(selected);
+  if (!item || selected.kind === 'osm' || innerWidth <= 760) return;
+  const m = $('map').getBoundingClientRect(), c = $('detail-box').getBoundingClientRect();
+  const q = item.points.map((p) => map.project(toLL(p)));
+  if (q.some((p) => p.x + m.left < c.right + 10 && p.y + m.top < c.bottom + 10)) showPoints(item.points, true);
+}
 $('detail-close').addEventListener('click', () => { selected = null; selectedVertex = null; renderAll(); });
 initPanel({ layout: () => map.resize() });
 $('unit').addEventListener('change', (e) => { project.settings.unit = e.target.value; save(); renderAll(); });
+
+const openFolds = new Set(); // which parts of the vector card are open, kept from one route to the next
+const REASONS = ['Existing barrier stops this', 'Not drivable', 'Too narrow', 'Same as another route'];
+// Speed against distance for the selected route. Moving over it shows the place on the map.
+function drawChart() {
+  const el = $('d-chart'); if (!el || !profile) return;
+  const W = 340, H = 104, L = 30, B = 18, top = Math.max(20, ...profile.rows.map((q) => conv(q.top))) * 1.08;
+  const X = (at) => L + ((W - L - 4) * at) / (profile.total || 1), Y = (kph) => H - B - ((H - B - 6) * conv(kph)) / top;
+  const step = [10, 20, 25, 50, 100].find((q) => top / q <= 4) || 100, ticks = []; for (let t = 0; t < top; t += step) ticks.push(t);
+  const dstep = [10, 20, 50, 100, 200, 250, 500].find((q) => profile.total / q <= 5) || 1000, dt = []; for (let t = 0; t <= profile.total; t += dstep) dt.push(t);
+  const raw = (kph) => Y(kph).toFixed(1);
+  const others = VEHICLES.map((c) => `<polyline class="o" points="${profile.rows.map((q) => `${X(q.at).toFixed(1)},${raw(q.speeds[c.id])}`).join(' ')}"/>`).join('');
+  const runs = []; for (let i = 1; i < profile.rows.length; i++) { const c = bandColour(profile.rows[i].top), a = profile.rows[i - 1], b = profile.rows[i], last = runs[runs.length - 1]; const pt = `${X(b.at).toFixed(1)},${raw(b.top)}`; if (last?.c === c) last.p.push(pt); else runs.push({ c, p: [`${X(a.at).toFixed(1)},${raw(a.top)}`, pt] }); }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Speed along the route">${ticks.map((t) => `<line class="g" x1="${L}" x2="${W - 4}" y1="${H - B - ((H - B - 6) * t) / top}" y2="${H - B - ((H - B - 6) * t) / top}"/><text x="${L - 5}" y="${H - B - ((H - B - 6) * t) / top + 3}" text-anchor="end">${t}</text>`).join('')}${dt.map((t) => `<text x="${X(t)}" y="${H - 5}" text-anchor="middle">${t}${t === dt[dt.length - 1] ? ' m' : ''}</text>`).join('')}${others}${runs.map((q) => `<polyline class="t" stroke="${q.c}" points="${q.p.join(' ')}"/>`).join('')}<line class="c" y1="4" y2="${H - B}" hidden/></svg><p class="hint" id="d-read">Speed along the route in ${unitName()}: fastest vehicle in colour, the others in grey.</p>`;
+  const svg = el.firstElementChild, cur = svg.querySelector('.c'), rest = $('d-read').textContent;
+  svg.onpointermove = (e) => {
+    const b = svg.getBoundingClientRect(), at = Math.min(profile.total, Math.max(0, (((e.clientX - b.left) * W) / b.width - L) / (W - L - 4) * profile.total));
+    const q = profile.rows.reduce((m, x) => (Math.abs(x.at - at) < Math.abs(m.at - at) ? x : m));
+    cur.removeAttribute('hidden'); cur.setAttribute('x1', X(at)); cur.setAttribute('x2', X(at));
+    $('d-read').textContent = `${Math.round(at)} m along: ${Math.round(conv(q.top))} ${unitName()}, ${Math.round(profile.total - at)} m to the line`;
+    setData('snap', { type: 'FeatureCollection', features: [{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: toLL(pointAt(profile.route, at)) } }] });
+  };
+  svg.onpointerleave = () => { cur.setAttribute('hidden', ''); $('d-read').textContent = rest; setData('snap', EMPTY); };
+}
 
 function renderDetail() {
   const box = $('vec-detail');
@@ -888,53 +1026,64 @@ function renderDetail() {
   if (!item) { box.innerHTML = ''; return; }
   if (selected.kind !== 'vector') { renderShapeDetail(box, item); lockDetail(box); return; }
   const v = item, r = results.get(v.id);
-  let html = `<h3>${esc(v.name)}</h3>
-    <label>Name <input id="d-name" value="${esc(v.name)}" maxlength="40"></label>
-    <label>How the vehicle passes the start point <select id="d-start">
-      <option value="STANDING"${v.start === 'STANDING' ? ' selected' : ''}>Standing start (from rest)</option>
-      <option value="ENTRY"${v.start === 'ENTRY' ? ' selected' : ''}>Entry speed (already moving)</option>
-      <option value="ROLLING"${v.start === 'ROLLING' ? ' selected' : ''}>Rolling start (already at top speed)</option></select></label>
-    ${v.start === 'ENTRY' ? `<div class="entry">Entry speed <input id="d-entry" type="number" min="0" step="any" value="${v.entryKph ? +conv(v.entryKph).toFixed(1) : ''}" aria-label="Entry speed"> ${unitName()}</div>` : ''}
-    <p class="hint">${v.start === 'STANDING' ? 'Start the vector where a vehicle can be stationary: a parking bay, loading area, queue, stop line or gate.' : v.start === 'ROLLING' ? 'Assumes an unlimited run-up before the start point. Most conservative; better to extend the vector back to a real stopping place and use a standing start.' : 'Use the speed a vehicle can reach on the road leading to the start point.'}</p>`;
+  const all = listed(), at = all.indexOf(v), sec = sectionOf(r);
+  const fastest = r.speeds ? VEHICLES.reduce((m, c) => (r.speeds[c.id] > r.speeds[m.id] ? c : m)) : null;
+  const fold = (id, title, body) => `<details data-fold="${id}"${openFolds.has(id) ? ' open' : ''}><summary>${title}</summary><div>${body}</div></details>`;
+  let html = `<div class="vhead"><button id="d-prev" class="icon" title="Previous route (←)" aria-label="Previous route">‹</button><h3>${esc(v.name)}</h3><button id="d-next" class="icon" title="Next route (→)" aria-label="Next route">›</button><span class="hint">${at + 1} of ${all.length}</span></div>`;
+  if (r.speeds) html += `<div class="vtop"><b style="--c:${bandColour(r.worst)}">${Math.round(conv(r.worst))}<small> ${unitName()}</small></b><span>${sec ? `at section ${sec.label}, ` : ''}${r.crossing.angle.toFixed(0)}° impact<br>${Math.round(r.runUp)} m run-up · ${esc(fastest.name.replace(/ \(.*/, ''))}</span></div>`;
   if (v.source === 'generated') {
-    html += `<div class="review"><p class="hint"><b>Found automatically.</b> ${esc(v.note || '')}</p>${v.status === 'rejected' ? `<p class="hint">Rejected: ${esc(v.statusReason || '')}</p>` : ''}
-      <div class="btnrow">${v.status !== 'accepted' ? '<button id="d-accept" class="primary">Accept</button>' : ''}${v.status !== 'rejected' ? '<button id="d-reject">Reject…</button>' : ''}</div>
-      <form id="d-reject-form" class="inline" hidden><input id="d-reason" placeholder="Reason, e.g. bollards already stop this" aria-label="Reason for rejecting"><button>Reject</button></form></div>`;
+    html += `<div class="review">${v.status === 'suggested' ? '' : `<p class="hint">${v.status === 'rejected' ? `<b>Rejected:</b> ${esc(v.statusReason || '')}` : '<b class="ok">Accepted</b>'}</p>`}
+      <div class="btnrow">${v.status !== 'accepted' ? '<button id="d-accept" class="primary" title="Accept (A)">Accept</button>' : ''}${v.status !== 'rejected' ? '<button id="d-reject" title="Reject (R)">Reject…</button>' : ''}</div>
+      <form id="d-reject-form" hidden><p class="hint">Why?</p><div class="btnrow">${REASONS.map((x) => `<button type="button" data-why="${x}">${x}</button>`).join('')}</div><div class="inline"><input id="d-reason" placeholder="Or type a reason" aria-label="Reason for rejecting"><button>Reject</button></div></form>
+      <p class="hint">${esc(v.note || '')}</p></div>`;
   }
   html += r.errors.map((m) => `<p class="err">${esc(m)}</p>`).join('');
   html += (r.warnings || []).map((m) => `<p class="wrn">${esc(m)}</p>`).join('');
   if (r.speeds) {
-    html += `<dl class="facts"><dt>Run-up</dt><dd>${r.runUp.toFixed(1)} m</dd><dt>Impact angle</dt><dd>${r.crossing.angle.toFixed(0)}° (90° = head-on)</dd></dl>
+    html += `<div id="d-chart"></div>
     <table><thead><tr><th>Vehicle</th><th>${unitName()}</th><th>kJ</th><th>Test speed</th></tr></thead><tbody>${VEHICLES.map((c) => {
       const s = r.speeds[c.id], ke = 0.5 * MASS_KG[c.id] * (s / 3.6) ** 2 / 1000, t = nextTestSpeed(s, c.id);
       return `<tr><td>${esc(c.name)}</td><td>${Math.round(conv(s))}</td><td>${Math.round(ke).toLocaleString()}</td><td>${t ? `${t} km/h` : `<span class="bad" title="No ISO 22343-1 test exists above ${MAX_TEST_SPEED_KPH[c.id]} km/h for this vehicle class">above ${MAX_TEST_SPEED_KPH[c.id]}</span>`}</td></tr>`;
-    }).join('')}</tbody></table>
-    <p class="hint">Test speed is the lowest ISO 22343-1 impact test speed at or above the impact speed that exists for the class (trucks up to 80, flatbeds up to 96, cars and pick-ups up to 112 km/h). The report gives the full ISO rating per section.</p>`;
+    }).join('')}</tbody></table>`;
   }
+  const startName = { STANDING: 'from rest', ENTRY: `at ${v.entryKph ? Math.round(conv(v.entryKph)) : 0} ${unitName()}`, ROLLING: 'already at top speed' }[v.start];
+  html += fold('start', `Start <span class="pill">${startName}</span>`, `<label>How the vehicle passes the start point <select id="d-start">
+      <option value="STANDING"${v.start === 'STANDING' ? ' selected' : ''}>Standing start (from rest)</option>
+      <option value="ENTRY"${v.start === 'ENTRY' ? ' selected' : ''}>Entry speed (already moving)</option>
+      <option value="ROLLING"${v.start === 'ROLLING' ? ' selected' : ''}>Rolling start (already at top speed)</option></select></label>
+    ${v.start === 'ENTRY' ? `<div class="entry">Entry speed <input id="d-entry" type="number" min="0" step="any" value="${v.entryKph ? +conv(v.entryKph).toFixed(1) : ''}" aria-label="Entry speed"> ${unitName()}</div>` : ''}
+    <p class="hint">${v.start === 'STANDING' ? 'Start the vector where a vehicle can be stationary: a parking bay, loading area, queue, stop line or gate.' : v.start === 'ROLLING' ? 'Assumes an unlimited run-up before the start point. Most conservative; better to extend the vector back to a real stopping place and use a standing start.' : 'Use the speed a vehicle can reach on the road leading to the start point.'}</p>`);
+  const capsHtml = (v.caps || []).map((c, i) => `<div class="cap-row"><select data-cap-type="${i}" aria-label="Feature type">${Object.entries(CAP_TYPES).map(([k, t]) => `<option value="${k}"${c.type === k ? ' selected' : ''}>${t}</option>`).join('')}</select><input type="number" min="0" step="any" data-cap-kph="${i}" value="${+conv(c.kph).toFixed(1)}" aria-label="Speed limit at this point" ${c.type === 'stop' ? 'disabled' : ''}><button data-cap-del="${i}" title="Remove" aria-label="Remove">✕</button></div>`).join('');
+  html += fold('caps', `Slow it down <span class="pill">${v.caps?.length || 'nothing added'}</span>`, `<div class="caps">${capsHtml || '<p class="hint">Add a gate, chicane, speed table or forced stop to see its effect.</p>'}</div>
+    ${v.caps?.length ? `<p class="hint">Speeds in ${unitName()}. A forced stop restarts vehicles from rest; a limit caps the speed at that point and vehicles accelerate again after it.</p>` : ''}
+    <button id="d-addcap">Add a gate, chicane or stop…</button>`);
   const bends = (r.vertices || []);
   if (bends.length) {
-    html += `<h3>Bends</h3>` + bends.map((b) => {
-      const opt = v.vertexOptions?.[b.point];
-      const info = b.straight ? 'sharp corner, no speed limit (radius would exceed 150 m)' : `${b.side.toLowerCase()} ${(b.theta * 180 / Math.PI).toFixed(0)}°, r ${b.radius.toFixed(1)} m${b.mode === 'max' ? ' (largest that fits)' : b.clamped ? ' (reduced to fit)' : ''}`;
-      return `<div class="bend"><span>Point ${b.point + 1}: ${info}</span><input type="number" min="0" step="any" data-bend="${b.point}" placeholder="Largest fit" aria-label="Fixed radius at point ${b.point + 1} in metres" value="${opt?.mode === 'fixed' ? opt.radius : ''}"></div>`;
-    }).join('') + '<p class="hint">Leave a radius blank for the largest that fits (worst case). Type a radius to fix it.</p>';
+    html += fold('bends', `Bends <span class="pill">${bends.length}</span>`, bends.map((b) => {
+      const opt = v.vertexOptions?.[b.point], deg = (b.theta * 180 / Math.PI).toFixed(0);
+      const info = b.turnsRound ? 'turns round, so stops here' : b.straight ? `${b.side.toLowerCase()} ${deg}°, too gentle to slow a vehicle` : `${b.side.toLowerCase()} ${deg}°, r ${b.radius.toFixed(1)} m${b.mode === 'max' ? ' (largest that fits)' : b.clamped ? ' (reduced to fit)' : ''}`;
+      return `<div class="bend"><span>Point ${b.point + 1}: ${info}</span><input type="number" min="0" step="any" data-bend="${b.point}" placeholder="Largest fit" aria-label="Fixed radius at point ${b.point + 1} in metres" value="${opt?.mode === 'fixed' ? +opt.radius.toFixed(1) : ''}"></div>`;
+    }).join('') + '<p class="hint">Leave a radius blank for the largest that fits (worst case). Type a radius to fix it.</p>');
   }
-  const capsHtml = (v.caps || []).map((c, i) => `<div class="cap-row"><select data-cap-type="${i}" aria-label="Feature type">${Object.entries(CAP_TYPES).map(([k, t]) => `<option value="${k}"${c.type === k ? ' selected' : ''}>${t}</option>`).join('')}</select><input type="number" min="0" step="any" data-cap-kph="${i}" value="${+conv(c.kph).toFixed(1)}" aria-label="Speed limit at this point" ${c.type === 'stop' ? 'disabled' : ''}><button data-cap-del="${i}" title="Remove" aria-label="Remove">✕</button></div>`).join('');
-  html += `<h3>Speed-limiting features</h3><div class="caps">${capsHtml || '<p class="hint">None. Add gates, chicanes, speed tables or forced stops on this route to see their effect.</p>'}</div>
-    ${v.caps?.length ? `<p class="hint">Speeds in ${unitName()}. A forced stop restarts vehicles from rest; a limit caps the speed at that point and vehicles accelerate again after it.</p>` : ''}
-    <button id="d-addcap">Add a gate, chicane or stop…</button>`;
-  html += `<div class="btnrow"><button id="d-copy">Copy results for report</button><button id="d-hovva" title="Copies this vector's sections starting at the asset, the order NPSA HOVVA uses">Copy for HOVVA</button><button id="d-calc">Open in route calculator</button><button id="d-del" class="quiet">Delete vector</button></div><p class="hint" id="d-calc-msg"></p>`;
+  html += fold('more', 'Name, copy and delete', `<label>Name <input id="d-name" value="${esc(v.name)}" maxlength="40"></label>
+    <div class="btnrow"><button id="d-copy">Copy results for report</button><button id="d-hovva" title="Copies this vector's sections starting at the asset, the order NPSA HOVVA uses">Copy for HOVVA</button><button id="d-calc">Open in route calculator</button><button id="d-del" class="quiet">Delete vector</button></div><p class="hint" id="d-calc-msg"></p>
+    <p class="hint">Test speed is the lowest ISO 22343-1 impact test speed at or above the impact speed that exists for the class (trucks up to 80, flatbeds up to 96, cars and pick-ups up to 112 km/h).</p>`);
   const focusId = document.activeElement?.id || document.activeElement?.dataset?.bend;
   box.innerHTML = html;
   if (focusId) (document.getElementById(focusId) || box.querySelector(`[data-bend="${focusId}"]`))?.focus();
   $('d-name').onchange = (e) => { v.name = e.target.value.trim() || v.name; save(); renderAll(); };
-  if ($('d-accept')) $('d-accept').onclick = () => { pushHistory(); v.status = 'accepted'; v.statusReason = ''; save(); renderAll(); };
-  if ($('d-reject')) $('d-reject').onclick = () => { $('d-reject-form').hidden = false; $('d-reason').focus(); };
+  box.querySelectorAll('[data-fold]').forEach((d) => { d.ontoggle = () => { if (d.open) openFolds.add(d.dataset.fold); else openFolds.delete(d.dataset.fold); }; });
+  $('d-prev').onclick = () => stepVector(-1); $('d-next').onclick = () => stepVector(1);
+  $('d-prev').hidden = $('d-next').hidden = all.length < 2;
+  drawChart();
+  if ($('d-accept')) $('d-accept').onclick = () => review(v, 'accepted');
+  box.querySelectorAll('[data-why]').forEach((q) => { q.onclick = () => review(v, 'rejected', q.dataset.why); });
+  if ($('d-reject')) $('d-reject').onclick = () => { $('d-reject-form').hidden = !$('d-reject-form').hidden; };
   if ($('d-reject-form')) $('d-reject-form').onsubmit = (e) => {
     e.preventDefault();
     const why = $('d-reason').value.trim();
     if (!why) { $('d-reason').placeholder = 'A reason is needed to reject'; $('d-reason').focus(); return; }
-    pushHistory(); v.status = 'rejected'; v.statusReason = why; save(); renderAll();
+    review(v, 'rejected', why);
   };
   $('d-start').onchange = (e) => { v.start = e.target.value; save(); renderAll(); };
   if ($('d-entry')) $('d-entry').onchange = (e) => { const x = parseFloat(e.target.value); v.entryKph = x > 0 ? (project.settings.unit === 'MPH' ? x * KPH_PER_MPH : x) : 0; save(); renderAll(); };
@@ -963,7 +1112,7 @@ function renderDetail() {
     if (!r.speeds) { $('d-calc-msg').textContent = 'Fix the problems above first.'; return; }
     if (!armed) { armed = true; $('d-calc-msg').textContent = 'This replaces the route currently in the calculator. Click again to continue.'; $('d-calc').textContent = 'Replace and open'; return; }
     let n = 1;
-    const sections = r.sections.map((s) => ({ id: n++, sType: s.sType, sLength: Math.round(s.sLength * 1000) / 1000, radius: s.sType === 'STRAIGHT' ? 150 : Math.round(s.radius * 1000) / 1000, description: s.vertex != null ? `Bend at point ${s.vertex + 1}` : '' }));
+    const sections = r.sections.map((s) => ({ id: n++, sType: s.sType, sLength: Math.round(s.sLength * 1000) / 1000, radius: s.sType === 'STRAIGHT' ? 150 : Math.round(s.radius * 1000) / 1000, ...(s.capAfter != null ? { capAfter: s.capAfter } : {}), description: [s.vertex != null ? `Bend at point ${s.vertex + 1}` : '', s.capAfter === 0 ? 'vehicle stops at the end of this section' : s.capAfter > 0 ? `slowed to ${Math.round(conv(s.capAfter))} ${unitName()} at the end of this section` : ''].filter(Boolean).join('; ') }));
     const prev = loadJSON(KEY_CALC) || {};
     saveJSON(KEY_CALC, { ...prev, sections, counter: n, start: v.start, entryKph: v.entryKph || 0, order: 'FROM_START', unit: project.settings.unit, title: `${project.title ? project.title + ' – ' : ''}${v.name}`.slice(0, 55) });
     location.href = 'index.html';
@@ -971,36 +1120,86 @@ function renderDetail() {
 }
 
 // ---------- search ----------
+// Matches show as you type. On a project marked above OFFICIAL nothing is sent until Enter.
+let searchTimer, searchCtl, found = [], foundOn = -1;
+const COORDS = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/;
+function showFound() {
+  $('search-list').hidden = !found.length;
+  $('search-list').innerHTML = found.map((f, i) => `<li><button type="button" data-f="${i}" class="${i === foundOn ? 'on' : ''}">${esc(f.place_name || f.text || '')}</button></li>`).join('');
+}
+async function lookUp(q) {
+  searchCtl?.abort(); const ctl = searchCtl = new AbortController();
+  const c = map.getCenter(), near = map.getZoom() > 8 ? `&proximity=${c.lng.toFixed(2)},${c.lat.toFixed(2)}` : '';
+  const res = await fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(q)}.json?key=${encodeURIComponent(mtKey)}&limit=5${near}`, { signal: ctl.signal });
+  if (!res.ok) throw new Error(res.status === 403 ? 'The map key was refused.' : `The search failed (${res.status}).`);
+  return (await res.json()).features || [];
+}
+function goToPlace(f) {
+  clearTimeout(searchTimer); searchCtl?.abort(); found = []; foundOn = -1; showFound(); $('search').value = f.place_name || $('search').value; $('search').blur();
+  if (f.bbox && f.bbox[0] !== f.bbox[2]) map.fitBounds([[f.bbox[0], f.bbox[1]], [f.bbox[2], f.bbox[3]]], { maxZoom: 18, duration: 900 }); else map.flyTo({ center: f.center, zoom: 18, duration: 900 });
+}
+$('search').addEventListener('input', () => {
+  clearTimeout(searchTimer); found = []; foundOn = -1; showFound();
+  const q = $('search').value.trim();
+  if (q.length < 3 || COORDS.test(q) || !mtKey || (project.marking && project.marking !== 'OFFICIAL')) return;
+  searchTimer = setTimeout(() => lookUp(q).then((f) => { found = f; foundOn = -1; showFound(); }).catch(() => { /* Enter reports problems */ }), 250);
+});
+$('search').addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { found = []; showFound(); $('search').blur(); }
+  if (!found.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+  e.preventDefault(); foundOn = (foundOn + (e.key === 'ArrowDown' ? 1 : -1) + found.length) % found.length; showFound();
+});
+$('search-list').addEventListener('click', (e) => { const b = e.target.closest('[data-f]'); if (b) goToPlace(found[+b.dataset.f]); });
+document.addEventListener('pointerdown', (e) => { if (!$('search-form').contains(e.target) && found.length) { found = []; showFound(); } });
 $('search-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('search').value.trim(); if (!q) return;
-  const m = /^\s*(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)\s*$/.exec(q);
-  if (m) { map.flyTo({ center: [+m[2], +m[1]], zoom: 17 }); $('search-status').textContent = ''; return; }
-  if (!mtKey) { $('search-status').textContent = 'Address search needs a MapTiler key. You can type coordinates instead, e.g. 51.5072, -0.1276.'; return; }
-  $('search-status').textContent = 'Searching…';
-  try {
-    const res = await fetch(`https://api.maptiler.com/geocoding/${encodeURIComponent(q)}.json?key=${encodeURIComponent(mtKey)}&limit=1`);
-    if (!res.ok) throw new Error(res.status === 403 ? 'The MapTiler key was refused' : `Search failed (${res.status})`);
-    const f = (await res.json()).features?.[0];
-    if (!f) { $('search-status').textContent = 'No match found.'; return; }
-    if (f.bbox) map.fitBounds([[f.bbox[0], f.bbox[1]], [f.bbox[2], f.bbox[3]]], { maxZoom: 18 }); else map.flyTo({ center: f.center, zoom: 17 });
-    $('search-status').textContent = f.place_name || '';
-  } catch (err) { $('search-status').textContent = err.message; }
+  const m = COORDS.exec(q);
+  if (m) {
+    if (Math.abs(+m[1]) > 90 || Math.abs(+m[2]) > 180) { toast('Those are not map coordinates. Type latitude first, e.g. 51.5072, -0.1276.'); return; }
+    goToPlace({ center: [+m[2], +m[1]] }); return;
+  }
+  if (found.length) { goToPlace(found[Math.max(0, foundOn)]); return; }
+  if (!mtKey) { toast('Address search needs a map key (Site step). Coordinates work without one, e.g. 51.5072, -0.1276.'); return; }
+  clearTimeout(searchTimer);
+  try { const f = await lookUp(q); if (f[0]) goToPlace(f[0]); else toast('Nothing found. Try a postcode, or a town as well as the street.'); } catch (err) { if (err.name !== 'AbortError') toast(err instanceof TypeError ? 'The search could not be reached. Check the connection.' : err.message); }
 });
-$('basemap').addEventListener('change', (e) => setBasemap(e.target.value));
+
+// ---------- moving the map to what matters ----------
+// Leaves room for the search bar and the details card (a sheet below the map on phones).
+function showPoints(pts, withCard) {
+  if (!pts.length || !frame) return;
+  const ll = pts.map(toLL), xs = ll.map((q) => q[0]), ys = ll.map((q) => q[1]);
+  const box = $('map').getBoundingClientRect(), phone = innerWidth <= 760, top = $('topbar').getBoundingClientRect().bottom - box.top + 24;
+  const card = withCard && !phone ? Math.min($('detail-box').offsetWidth + 40, box.width / 2) : 50;
+  map.fitBounds([[Math.min(...xs), Math.min(...ys)], [Math.max(...xs), Math.max(...ys)]], { padding: { top, bottom: 50, left: phone ? 36 : card, right: phone ? 50 : 70 }, maxZoom: 19, duration: 600 });
+}
+const routeOf = (v) => results.get(v.id)?.crossing?.points || v.points;
+let fitAll = false;
+function fitSite() {
+  const site = [...project.assets, ...project.lops].flatMap((q) => q.points), routes = project.vectors.filter((v) => v.status !== 'rejected').flatMap(routeOf);
+  if (!site.length && !routes.length) {
+    if (project.plan && frame) showPoints([[0, 0], [project.plan.w, 0], [project.plan.w, project.plan.h], [0, project.plan.h]].map(([u, v]) => planToLocal(project.plan.placement, { u, v })));
+    else toast('Nothing to show yet. Find the site, then tap the building.');
+    return;
+  }
+  fitAll = routes.length > 0 && (!site.length || !fitAll);
+  showPoints(fitAll && site.length ? [...site, ...routes] : site.length ? site : routes, !!selected);
+}
+$('fit').addEventListener('click', fitSite);
+$('basemap').addEventListener('click', (e) => { const k = e.target.dataset?.base; if (k) setBasemap(k); });
 $('key-form').addEventListener('submit', (e) => {
   e.preventDefault();
   ownKey = $('key').value.trim(); $('key').value = '';
   try { if (ownKey) localStorage.setItem(KEY_MAPTILER, ownKey); else localStorage.removeItem(KEY_MAPTILER); } catch { /* ignore */ }
   mtKey = ownKey || SITE_KEY;
-  renderKey(); setBasemap($('basemap').value);
+  renderKey(); setBasemap(project.basemap || 'streets');
 });
 function renderKey() {
   $('key-state').textContent = ownKey ? 'this browser' : SITE_KEY ? 'set for the site' : 'not set';
   $('key-hint').textContent = SITE_KEY
     ? 'A key is set for the whole site, so maps work on every device. Paste a different key here only to override it in this browser; save an empty box to go back to the site key.'
     : 'No site-wide key yet. Add MAPTILER_KEY in the Vercel project settings (Environment Variables) and redeploy to make maps work on every device, or paste a key here for this browser only. Without a key, streets come from OpenStreetMap and satellite and address search are off.';
-  $('basemap').querySelector('[value="satellite"]').textContent = mtKey ? 'Satellite' : 'Satellite (needs key)';
 }
 
 // ---------- project ----------
@@ -1041,7 +1240,7 @@ $('proj-open').addEventListener('change', async (e) => {
     frame = project.anchor ? makeFrame(project.anchor) : null;
     if (planURL) { URL.revokeObjectURL(planURL); planURL = null; }
     if (img && project.plan) { const b = await dataURLToBlob(img); await putBlob(`plan:${project.id}`, b); planURL = URL.createObjectURL(b); } else project.plan = null;
-    selected = null; selectedVertex = null; history.length = 0; save(); showPlan();
+    selected = null; selectedVertex = null; history.length = future.length = 0; save(); showPlan();
     if (project.view) map.jumpTo({ center: project.view.center, zoom: project.view.zoom });
     renderAll(); $('proj-status').textContent = `Opened ${file.name}.`;
   } catch { $('proj-status').textContent = 'That file is not a VDA project.'; }
@@ -1052,7 +1251,7 @@ $('proj-clear').addEventListener('click', async () => {
   clearArmed = false;
   await deleteBlob(`plan:${project.id}`);
   const view = project.view, basemap = project.basemap;
-  project = { ...blankProject(), view, basemap }; $('ag-ground').value = 'roads'; frame = null; selected = null; selectedVertex = null; history.length = 0;
+  project = { ...blankProject(), view, basemap }; $('ag-ground').value = 'roads'; frame = null; selected = null; selectedVertex = null; history.length = future.length = 0;
   if (planURL) { URL.revokeObjectURL(planURL); planURL = null; }
   save(); showPlan(); renderAll(); $('proj-status').textContent = 'Started a new project.';
 });
@@ -1084,10 +1283,10 @@ $('copy-all').addEventListener('click', async (e) => {
 });
 $('version').textContent = `v${VERSION}`;
 mountThemeToggle($('theme'));
-const bgColour = () => (document.documentElement.dataset.theme === 'light' ? '#eef0f2' : '#1a2026');
+const bgColour = () => (document.documentElement.dataset.theme === 'light' ? '#eef0f2' : '#0a0a0b');
 const applyMapTheme = () => {
   if (map.getLayer('bg')) map.setPaintProperty('bg', 'background-color', bgColour());
-  if (map.getLayer('asset-casing')) map.setPaintProperty('asset-casing', 'line-color', casingColour());
+  for (const l of ['asset-casing', 'path-casing']) if (map.getLayer(l)) map.setPaintProperty(l, 'line-color', casingColour());
 };
 document.addEventListener('themechange', applyMapTheme);
 map.on('load', applyMapTheme);
@@ -1113,6 +1312,7 @@ function renderShapeDetail(box, item) {
   }
   facts.push(['Points', item.points.length]);
   const title = k === 'osm' ? (item.wall ? `Wall or barrier (${esc(item.wall.replace('_', ' '))}, OpenStreetMap)` : item.water ? `${item.water === 'water' ? 'Lake or pond' : `Watercourse (${esc(item.water)})`} (OpenStreetMap)` : 'Building (OpenStreetMap)') : esc(item.name);
+  if (k === 'lop' && item.standoff && project.assets.some((a) => a.id === item.assetId)) buttons += `<label class="inl">Standoff <input id="s-standoff" type="number" min="0.5" step="any" value="${item.standoff}"> m</label>`;
   if (k === 'asset') buttons += '<button id="s-lop">Line of protection round this asset</button>';
   if (k === 'lop') buttons += `<label class="chk"><input type="checkbox" id="s-closed"${item.closed ? ' checked' : ''}> Closed loop</label>`;
   if (k === 'osm') {
@@ -1127,6 +1327,13 @@ function renderShapeDetail(box, item) {
     ${k !== 'osm' ? '<p class="hint">Drag a point to move it, drag a small dot between points to add one, tap a point then Delete point to remove it.</p>' : ''}
     <div class="btnrow">${buttons}</div>`;
   if ($('s-name')) $('s-name').onchange = (e) => { pushHistory(); item.name = e.target.value.trim() || item.name; save(); renderAll(); };
+  if ($('s-standoff')) $('s-standoff').onchange = (e) => {
+    const d = parseFloat(e.target.value), a = project.assets.find((q) => q.id === item.assetId);
+    if (!(d > 0)) { e.target.value = item.standoff; return; }
+    pushHistory(); const l = makeStandoffLop(a, d);
+    Object.assign(item, { points: l.points, standoff: d, name: item.name.replace(/\([\d.]+ m round /, `(${d} m round `) });
+    selectedVertex = null; save(); renderAll();
+  };
   if ($('s-lop')) $('s-lop').onclick = () => $('lop-auto').click();
   if ($('s-closed')) $('s-closed').onchange = (e) => { if (e.target.checked && item.points.length < 3) { e.target.checked = false; return; } pushHistory(); item.closed = e.target.checked; save(); renderAll(); };
   if ($('s-exclude')) $('s-exclude').onclick = () => { pushHistory(); const i = project.osmExcluded.indexOf(item.id); if (i >= 0) project.osmExcluded.splice(i, 1); else project.osmExcluded.push(item.id); save(); renderAll(); };
@@ -1136,16 +1343,17 @@ function renderShapeDetail(box, item) {
 }
 
 // ---------- find attack vectors ----------
-$('ag-run').addEventListener('click', async () => {
-  if (guard()) return;
+$('ag-run').addEventListener('click', () => findRoutes());
+async function findRoutes() {
+  if (guard() || $('ag-run').disabled) return;
   let made = '';
   if (!project.lops.length) {
     // No line yet: put one at the standoff round each asset, as "Create around the asset" would.
-    if (!project.assets.length) { $('ag-status').textContent = 'Add an asset first (Site → Asset), then press Find attack vectors.'; return; }
+    if (!project.assets.length) { $('ag-status').textContent = 'Tap the building to protect first.'; startTool('asset-tap'); return; }
     const d = parseFloat($('standoff').value) > 0 ? parseFloat($('standoff').value) : 10;
     pushHistory();
     for (const a of project.assets) project.lops.push(makeStandoffLop(a, d));
-    made = `Added a line of protection ${d} m round ${project.assets.length === 1 ? project.assets[0].name : 'each asset'}. You can edit or replace it under Site. `;
+    made = `Added a line of protection ${d} m round ${project.assets.length === 1 ? project.assets[0].name : 'each asset'}. `;
     save(); renderAll();
   }
   const radius = Math.min(1000, Math.max(50, +$('ag-radius').value || 440));
@@ -1187,12 +1395,14 @@ $('ag-run').addEventListener('click', async () => {
     }
     const secs = ((performance.now() - t0) / 1000).toFixed(1);
     if (!n) { $('ag-status').textContent = `${made}No approaches found. ${project.searchGround === 'open' ? '' : (project.osm?.roads || []).length ? 'No road comes within 60 m of the line: try "Roads and open ground". ' : 'No roads were found near the site: try "Roads and open ground". '}`; selected = null; save(); renderAll(); return; }
-    $('ag-status').textContent = `${made}${n} suggestions from ${res.stats.samples.toLocaleString()} candidate routes (${secs} s). They are dashed on the map: open each to accept or reject it.`;
     selected = null; save(); renderAll();
+    const bare = sections.filter((x) => !x.pending && !x.governing).map((x) => x.label);
+    showStep('vectors'); fitAll = false; fitSite();
+    $('ag-status').textContent = `${made}${n} route${n === 1 ? '' : 's'} to review, the fastest of ${res.stats.samples.toLocaleString()} (${secs} s).${bare.length ? ` None found for section${bare.length === 1 ? '' : 's'} ${bare.join(', ')}.` : ''}`;
   } catch (e) {
     $('ag-status').textContent = `The search failed: ${e.message}`;
   } finally { btn.disabled = false; }
-});
+}
 
 // ---------- clear the map ----------
 // Removes everything drawn (assets, lines, obstacles, vectors) but keeps the project details, the
@@ -1278,7 +1488,7 @@ function startCapMode(v) {
   $('db-title').textContent = 'Tap the route where vehicles are slowed or stopped';
   $('db-hint').textContent = 'For example a gate, a chicane, a speed table or a point where vehicles must stop.';
   $('db-measure').textContent = '';
-  $('db-undo').hidden = $('db-finish').hidden = true;
+  $('db-undo').hidden = $('db-finish').hidden = true; $('db-cancel').textContent = 'Cancel';
 }
 function placeCap(e) {
   const v = project.vectors.find((x) => x.id === mode.vectorId), r = results.get(v?.id);
@@ -1303,7 +1513,7 @@ function guard() {
 }
 function lockDetail(box) {
   if (!project.locked) return;
-  box.querySelectorAll('input, select, textarea, button').forEach((el) => { if (!/^(d-copy|d-hovva|d-calc)$/.test(el.id)) el.disabled = true; });
+  box.querySelectorAll('input, select, textarea, button').forEach((el) => { if (!/^(d-copy|d-hovva|d-calc|d-prev|d-next)$/.test(el.id)) el.disabled = true; });
 }
 function renderLock() {
   document.body.classList.toggle('locked', !!project.locked);
@@ -1362,6 +1572,55 @@ function reqTable() {
     notes: ['Figures come from the fastest accepted or drawn vector crossing each section. Test speed is the lowest standard impact test speed at or above the impact speed.', ...(project.marking ? [project.marking] : [])],
   });
 }
+// ---------- tested products ----------
+// What each section needs, for the vehicles the assessor says it must stop, and the products picked.
+let catalogue = null, finderKey = null, redrawFinder = null;
+const specStore = () => (project.spec ??= { threat: [], sections: {} });
+const shortName = (v) => v.name.replace(/\s*\(.*/, '').replace(' axle', '-axle');
+function setSection(key, change) { const all = specStore().sections; all[key] = { ...all[key], ...change }; save(); renderProducts(); }
+const sectionSpec = (x) => { const n = sectionNeeds(x, project); return { label: x.label, length: x.length, ...n, type: n.own.type || '', picks: n.own.picks || [], locked: project.locked }; };
+const picksOf = (s) => s.picks.map((id) => catalogue?.byId.get(id)).filter(Boolean).map((q) => judgeProduct(q, s.needs)).filter(Boolean);
+function renderProducts() {
+  const spec = specOf(project);
+  $('threat').innerHTML = `<span>Must stop</span>${VEHICLES.map((v) => `<button type="button" data-v="${v.id}" aria-pressed="${spec.threat.includes(v.id)}" title="${esc(v.name)}">${esc(shortName(v))}</button>`).join('')}`;
+  $('threat').querySelectorAll('button').forEach((b) => { b.disabled = project.locked; b.onclick = () => { const st = specStore(); st.threat = st.threat.includes(b.dataset.v) ? st.threat.filter((x) => x !== b.dataset.v) : [...st.threat, b.dataset.v]; save(); renderProducts(); }; });
+  const rows = sections.filter((x) => x.governing);
+  $('copy-spec').hidden = !rows.length || !spec.threat.length;
+  $('prod-count').textContent = '';
+  if (!rows.length) { $('prod-list').innerHTML = '<p class="hint">Products appear once a vector crosses the line.</p>'; return; }
+  if (!spec.threat.length) { $('prod-list').innerHTML = '<p class="hint">Choose the vehicles the barrier must stop.</p>'; return; }
+  if (!catalogue) { $('prod-list').innerHTML = '<p class="hint">Loading products…</p>'; loadCatalogue().then((c) => { catalogue = c; renderProducts(); }).catch((e) => { $('prod-list').innerHTML = `<p class="warn">${esc(e.message)}. Check your connection, then choose a vehicle again.</p>`; }); return; }
+  let done = 0;
+  $('prod-list').innerHTML = rows.map((x) => {
+    const s = sectionSpec(x), found = s.tooFast.length ? [] : findProducts(catalogue, s.needs, { type: s.type }), same = found.filter((f) => f.level === 'same').length, picks = picksOf(s);
+    if (picks.length) done++;
+    return `<button type="button" class="prow" data-sec="${x.label}"><b>${x.label}</b><span>${s.needs.map((n) => esc(isoDesignation(n.classId, n.test))).join('<br>')}${s.tooFast.length ? `<span class="bad">${s.needs.length ? '<br>' : ''}${s.tooFast.map((t) => esc(`${ISO_CLASS[t.classId].name}: too fast for any test`)).join('<br>')}</span>` : ''}<small>${s.room == null ? 'room not known' : `${s.room.toFixed(1)} m to stop in`}</small>${picks.length ? `<em>${picks.map((p) => esc(p.product.name)).join(', ')}</em>` : ''}</span><span class="n">${s.tooFast.length ? '–' : same}<small>${same === 1 ? 'match' : 'matches'}</small></span></button>`;
+  }).join('');
+  $('prod-count').textContent = done ? `${done} of ${rows.length} chosen` : '';
+  $('prod-list').querySelectorAll('.prow').forEach((b) => { b.onclick = () => openFinder(b.dataset.sec); });
+}
+function openFinder(label) {
+  const find = () => sections.find((q) => q.label === label), x = find();
+  if (!x || !catalogue) return;
+  finderKey = sectionKey(x);
+  const head = () => { const s = sectionSpec(find()); $('fd-title').textContent = `Section ${s.label} · ${Math.round(s.length)} m`; $('fd-need').textContent = needText(s.needs).join(' and ') || 'Too fast for any test'; $('fd-room').value = s.room == null ? '' : s.room.toFixed(1); $('fd-room').disabled = project.locked; $('fd-roomnote').textContent = s.own.room == null ? (s.room == null ? 'no asset drawn' : 'to the asset') : 'set by you'; };
+  redrawFinder = mountFinder($('fd-body'), {
+    cat: catalogue, get: () => sectionSpec(find()), set: (c) => setSection(finderKey, c),
+    extra: project.locked || sections.filter((q) => q.governing).length < 2 ? [] : [{ text: 'Use for every section', run: (b) => {
+      const from = sectionSpec(find()); let n = 0;
+      for (const q of sections) { if (!q.governing) continue; const s = sectionSpec(q), ok = from.picks.filter((id) => { const p = catalogue.byId.get(id); return p && !s.tooFast.length && judgeProduct(p, s.needs); }); if (ok.length) { n++; setSection(sectionKey(q), { type: from.type, picks: ok }); } }
+      flash(b, from.picks.length > 0, `Used on ${n}`, 'Tick a product first');
+    } }],
+  });
+  $('fd-room').onchange = () => { const v = parseFloat($('fd-room').value); setSection(finderKey, { room: Number.isFinite(v) && v >= 0 ? v : null }); head(); redrawFinder(); };
+  head(); $('finder').showModal();
+}
+$('fd-close').addEventListener('click', () => $('finder').close());
+$('finder').addEventListener('click', (e) => { if (e.target === $('finder')) $('finder').close(); });
+$('copy-spec').addEventListener('click', async (e) => {
+  const paras = sections.filter((x) => x.governing).flatMap((x) => { const s = sectionSpec(x); return specText(s, picksOf(s)); });
+  flash(e.target, await copySpec(paras));
+});
 const midpointOf = (pts) => {
   const total = polylineLength(pts); let run = 0;
   for (let i = 0; i < pts.length - 1; i++) { const L = dist(pts[i], pts[i + 1]); if (run + L >= total / 2) { const f = (total / 2 - run) / (L || 1); return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * f, y: pts[i].y + (pts[i + 1].y - pts[i].y) * f }; } run += L; }
@@ -1441,13 +1700,13 @@ async function captureMap(focus) {
   const bounds = [[Math.min(...lls.map((p) => p[0])), Math.min(...lls.map((p) => p[1]))], [Math.max(...lls.map((p) => p[0])), Math.max(...lls.map((p) => p[1]))]];
   const prevSel = selected, prevView = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing() };
   selected = null; selectedVertex = null; renderAll();
-  const hide = ['path-sugg', 'path-rej', 'raw', 'handles', 'mids', 'snap', 'temp-line', 'temp-pts', 'picks'];
+  const hide = ['path-sugg', 'path-rej', 'path-arrow', 'raw', 'handles', 'mids', 'snap', 'temp-line', 'temp-pts', 'picks'];
   hide.forEach((l) => map.getLayer(l) && map.setLayoutProperty(l, 'visibility', 'none'));
   // Reports are printed: use the light map style and draw casings only for firm vectors.
   const casingFilter = map.getFilter('path-casing');
   map.setFilter('path-casing', ['==', ['get', 'status'], 'firm']);
   map.setPaintProperty('bg', 'background-color', '#f3f4f6');
-  map.setPaintProperty('asset-casing', 'line-color', '#ffffff');
+  map.setPaintProperty('asset-casing', 'line-color', '#ffffff'); map.setPaintProperty('path-casing', 'line-color', '#ffffff');
   map.fitBounds(bounds, { padding: 70, duration: 0, maxZoom: 19, bearing: 0 });
   await Promise.race([new Promise((r) => map.once('idle', r)), new Promise((r) => setTimeout(r, 8000))]);
   const shot = await new Promise((resolve) => { map.once('render', () => { try { resolve(map.getCanvas().toDataURL('image/png')); } catch { resolve(null); } }); map.triggerRepaint(); });

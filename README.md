@@ -17,7 +17,7 @@ npm test       # unit tests for the maths and sketch geometry
 - `src/geometry/fillet.js` – drawn polyline → straights and tangent-arc curves (largest-fit or fixed radius per bend)
 - `src/geometry/clip.js` – clip a vector at its first line-of-protection crossing; impact angle
 - `src/model.js` – project / vector model, migration of the old single-route state, vector → sections
-- `map.html`, `src/mapapp.js` – map assessment: basemap (MapTiler with a key, else OpenStreetMap), plan upload with two-point scale, check measurement and alignment, drawing of asset / line of protection / vectors, per-vector impact results, hand-off to the route calculator
+- `map.html`, `src/mapapp.js` – map assessment: basemap (MapTiler with a key, else OpenStreetMap), plan upload with two-point scale, check measurement and alignment, drawing of asset / line of protection / vectors, suggested routes reviewed one at a time, speed along each route in colour and as a chart (`src/profile.js`), measuring, undo and redo, hand-off to the route calculator
 - `src/geometry/polygon.js` – polygon/polyline helpers: area, offsets (standoff lines), snapping, simplification
 - `src/autogen.js` – automatic attack-vector search: along roads (default, leaving them only for the last 60 m), optionally open ground and round building corners; obstacle-limited bend radii
 - `src/osm.js` – OpenStreetMap buildings (including multipolygons), walls, lakes, ponds, rivers and roads via the Overpass API, with fallback servers
