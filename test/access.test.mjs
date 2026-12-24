@@ -377,7 +377,9 @@ test('the private half of the key never leaves the server', async () => {
 
 test('changeover: an administrator\'s old sign-in brings the list across, once', async () => {
   const site = await setUp({ env: {} });
-  assert.equal((await browser(site).google('boss@example.com')).reason, 'not_ready');
+  const early = await browser(site).google('boss@example.com');
+  assert.equal(early.reason, 'not_ready');
+  assert.match(early.error, /administrator, sign in the old way/, 'and says what to do');
   assert.equal((await browser(site).api('session', 'POST', { old: 'old-user' })).reason, 'not_ready');
   assert.equal(site.store.peek(), null, 'nothing is saved until an administrator comes');
   const boss = browser(site);

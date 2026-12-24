@@ -42,7 +42,11 @@
   }
   async function signIn(body) {
     show('checking'); say('');
-    try { await api('POST', body); location.replace(next); return true; } catch (e) { say(e.message, false); show('signedOut'); return false; }
+    try { await api('POST', body); location.replace(next); return true; } catch (e) {
+      say(e.message, false); show('signedOut');
+      if (e.reason === 'not_ready') $('oldWay').open = true;   // old way
+      return false;
+    }
   }
 
   // ---- one-time links ----
