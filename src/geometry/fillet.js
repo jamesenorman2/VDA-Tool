@@ -11,11 +11,14 @@
 //   { mode: 'fixed', radius }   as entered; clamped (and flagged) if the legs are too short
 // A radius above MAX_RADIUS is outside the cornering model and the vertex is treated as a sharp
 // corner with no speed limit along the unshortened legs. That never understates speed.
+// A route that doubles back on itself is different: a vehicle has to stop to turn round, so it
+// starts again from rest there.
 
 import { MAX_RADIUS } from '../maths.js';
 
 const EPS = 1e-9;
 const MIN_TURN = 1e-6; // radians; smaller turns are collinear
+const TURN_ROUND = (175 * Math.PI) / 180; // at or beyond this the vehicle has turned round
 const sub = (a, b) => ({ x: a.x - b.x, y: a.y - b.y });
 const len = (a) => Math.hypot(a.x, a.y);
 const cross = (a, b) => a.x * b.y - a.y * b.x;
@@ -49,7 +52,10 @@ export function polylineToSections(points, vertexOptions = []) {
     else if (v.mode === 'fixed' && !(Number.isFinite(opt.radius) && opt.radius > 0)) {
       throw new Error(`Point ${i + 1}: a fixed radius must be a number above 0`);
     }
-    if (v.theta > Math.PI - 1e-3) warnings.push(`Point ${i + 1}: the route doubles back on itself`);
+    if (v.theta >= TURN_ROUND) {
+      v.straight = v.turnsRound = true;
+      warnings.push(`Point ${i + 1}: the route doubles back on itself, so the vehicle stops there and starts again from rest`);
+    }
     verts.push(v);
   }
   const tanHalf = (v) => Math.tan(v.theta / 2);
@@ -112,8 +118,8 @@ export function polylineToSections(points, vertexOptions = []) {
     const from = { x: points[k].x + u.x * t0, y: points[k].y + u.y * t0 };
     const to = { x: points[k + 1].x - u.x * t1, y: points[k + 1].y - u.y * t1 };
     const L = Math.max(0, legs[k].length - t0 - t1);
-    if (L > 1e-6) pieces.push({ kind: 'line', from, to, length: L, leg: k });
     const v = verts.find((w) => w.point === k + 1);
+    if (L > 1e-6) pieces.push({ kind: 'line', from, to, length: L, leg: k, ...(v?.turnsRound ? { stop: true } : {}) });
     if (v && !v.straight) {
       const sign = v.side === 'LEFT' ? 1 : -1;
       const centre = { x: to.x - sign * u.y * v.radius, y: to.y + sign * u.x * v.radius };
@@ -125,7 +131,7 @@ export function polylineToSections(points, vertexOptions = []) {
 
   // Engine sections: nearest the asset first.
   const sections = pieces.map((p) => (p.kind === 'line'
-    ? { sType: 'STRAIGHT', sLength: p.length, radius: MAX_RADIUS }
+    ? { sType: 'STRAIGHT', sLength: p.length, radius: MAX_RADIUS, ...(p.stop ? { capAfter: 0 } : {}) }
     : { sType: p.side === 'LEFT' ? 'CURVE_LEFT' : 'CURVE_RIGHT', sLength: p.length, radius: p.radius, vertex: p.vertex })).reverse();
 
   return { sections, pieces, vertices: verts, warnings, length: pieces.reduce((t, p) => t + p.length, 0) };

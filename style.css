@@ -6,9 +6,9 @@
   font-family: system-ui, sans-serif; color: var(--fg);
 }
 :root[data-theme="dark"] {
-  --bg: #0f1419; --surface: #182029; --surface-2: #1f2933; --fg: #e4e9ee; --muted: #9aa6b2; --line: #2c3743;
-  --head: #101a26; --head-fg: #e4e9ee; --accent: #8fb3e8; --route: #8fb3e8; --hl: #ff6b76; --grid: #2c3743;
-  --thead: #222d39; --active: #3a3220; --input: #0f1419; --input-line: #3a4654; --bad: #ff7b7b; --bad-bg: #3a1c1c; --ok: #5cc98d;
+  --bg: #000; --surface: #0c0c0e; --surface-2: #151518; --fg: #f1f1f3; --muted: #a0a0a8; --line: #2a2a2f;
+  --head: #000; --head-fg: #f1f1f3; --accent: #8fb3e8; --route: #8fb3e8; --hl: #ff6b76; --grid: #26262a;
+  --thead: #151518; --active: #2e2817; --input: #000; --input-line: #3c3c43; --bad: #ff7b7b; --bad-bg: #3a1c1c; --ok: #5cc98d;
   color-scheme: dark;
 }
 [hidden] { display: none !important; }

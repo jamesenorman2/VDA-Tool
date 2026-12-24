@@ -7,7 +7,7 @@ const get = (k) => { try { return localStorage.getItem(k); } catch { return null
 const set = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* ignore */ } };
 export const STEPS = ['site', 'protect', 'vectors', 'results', 'report'];
 // Which step holds each section of the panel (used by the checklist and links).
-export const STEP_OF = { 'sec-map': 'site', 'sec-plan': 'site', 'sec-draw': 'protect', 'sec-vectors': 'vectors', 'sec-req': 'results', 'sec-project': 'report', 'sec-notes': 'report' };
+export const STEP_OF = { 'sec-plan': 'site', 'sec-draw': 'protect', 'sec-lop': 'protect', 'sec-obs': 'protect', 'sec-vectors': 'vectors', 'sec-req': 'results', 'sec-project': 'report', 'sec-notes': 'report' };
 const MIN_W = 320, MAX_W = 720;
 
 let onLayout = () => {};
