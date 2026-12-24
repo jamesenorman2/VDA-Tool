@@ -36,6 +36,13 @@ Planned map-based workflow: see `docs/spec-map-attack-vectors.md` and `docs/plan
 
 Checking against NPSA HOVVA (which takes sections from the asset outwards): see `docs/verification/npsa-check.md` (`npm run verify:cases` regenerates it, `npm run verify:compare` compares results).
 
+## Install as an app
+
+The tool installs on Windows, Mac, Android and iPhone. Press **Install app** at the top of the page (Chrome, Edge),
+or on an iPhone or iPad use Safari's Share button and *Add to Home Screen*. It opens in its own window at the map.
+It still needs a connection and a sign-in: `sw.js` keeps only a "you're offline" page and its icon on the device, never
+the tool's own pages. Pieces: `site.webmanifest`, `install.js` (the button), `sw.js`, `offline.html`.
+
 ## Sign-in
 
 The site is limited to an allow list. People sign in on `login.html` with an emailed link or code, or with Google. Admins manage the list on `admin.html`. Accounts are shared with the Blast Tool (same Supabase project); the allow list (`vda_allowed_users`) is the VDA Tool's own. `middleware.js` enforces it on Vercel; running locally with `npm start` has no sign-in.
