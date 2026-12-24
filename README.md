@@ -45,4 +45,4 @@ the tool's own pages. Pieces: `site.webmanifest`, `install.js` (the button), `sw
 
 ## Sign-in
 
-The site is limited to an allow list. People sign in on `login.html` with an emailed link or code, or with Google. Admins manage the list on `admin.html`. Accounts are shared with the Blast Tool (same Supabase project); the allow list (`vda_allowed_users`) is the VDA Tool's own. `middleware.js` enforces it on Vercel; running locally with `npm start` has no sign-in.
+The site is limited to people on a list, shared with the Blast Tool. They sign in on `login.html` with Google, or with a one-time link that an administrator makes on `admin.html` and sends them, and stay signed in for 90 days after their last visit. The list is one private file in Vercel storage; no other service is needed. `middleware.js` enforces it on Vercel; running locally with `npm start` has no sign-in.

@@ -1,6 +1,6 @@
 {
   "name": "vda-tool",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,5 +8,8 @@
     "start": "python3 -m http.server 8080",
     "verify:cases": "node scripts/npsa-cases.mjs",
     "verify:compare": "node scripts/compare-npsa.mjs"
+  },
+  "dependencies": {
+    "@vercel/blob": "3.0.1"
   }
 }
