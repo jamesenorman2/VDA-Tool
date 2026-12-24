@@ -12,7 +12,9 @@ import { putBlob, getBlob, deleteBlob, loadJSON, saveJSON, blobToDataURL, dataUR
 import { area, perimeter, polylineLength, dist, centroid, pointInPolygon, nearestOnPolyline, offsetPolygon, simplify, rectangleFrom, minDistance, bufferLine, convexHull } from './geometry/polygon.js';
 import { fetchOSM, fetchBuildingAt } from './osm.js';
 import { generateVectors } from './autogen.js';
-import { requiredProtection } from './summary.js';
+import { requiredProtection, isoDesignation, ISO_CLASS } from './summary.js';
+import { loadCatalogue, findProducts, judgeProduct, sectionNeeds, sectionKey, specOf, specText, needText } from './products.js';
+import { mountFinder, copySpec } from './finder.js';
 import { initPanel, goTo, showStep, setStepStates, STEP_OF } from './panel.js';
 import { speedProfile, routePoints, pointAt, colourRuns } from './profile.js';
 
@@ -925,7 +927,7 @@ function renderAll(fast) {
     assetTags.push(new maplibregl.Marker({ element: el }).setLngLat(toLL(labelPoint(a.points))).addTo(map));
   }
   if (fast) { renderDetail(); return; }
-  renderPlanFacts(); renderList(); renderDetail(); renderProject(); renderReq(); renderChecklist(); renderLock();
+  renderPlanFacts(); renderList(); renderDetail(); renderProject(); renderReq(); renderProducts(); renderChecklist(); renderLock();
 }
 function setData(id, data) { const s = map.getSource(id); if (s) s.setData(data); }
 
@@ -1570,6 +1572,55 @@ function reqTable() {
     notes: ['Figures come from the fastest accepted or drawn vector crossing each section. Test speed is the lowest standard impact test speed at or above the impact speed.', ...(project.marking ? [project.marking] : [])],
   });
 }
+// ---------- tested products ----------
+// What each section needs, for the vehicles the assessor says it must stop, and the products picked.
+let catalogue = null, finderKey = null, redrawFinder = null;
+const specStore = () => (project.spec ??= { threat: [], sections: {} });
+const shortName = (v) => v.name.replace(/\s*\(.*/, '').replace(' axle', '-axle');
+function setSection(key, change) { const all = specStore().sections; all[key] = { ...all[key], ...change }; save(); renderProducts(); }
+const sectionSpec = (x) => { const n = sectionNeeds(x, project); return { label: x.label, length: x.length, ...n, type: n.own.type || '', picks: n.own.picks || [], locked: project.locked }; };
+const picksOf = (s) => s.picks.map((id) => catalogue?.byId.get(id)).filter(Boolean).map((q) => judgeProduct(q, s.needs)).filter(Boolean);
+function renderProducts() {
+  const spec = specOf(project);
+  $('threat').innerHTML = `<span>Must stop</span>${VEHICLES.map((v) => `<button type="button" data-v="${v.id}" aria-pressed="${spec.threat.includes(v.id)}" title="${esc(v.name)}">${esc(shortName(v))}</button>`).join('')}`;
+  $('threat').querySelectorAll('button').forEach((b) => { b.disabled = project.locked; b.onclick = () => { const st = specStore(); st.threat = st.threat.includes(b.dataset.v) ? st.threat.filter((x) => x !== b.dataset.v) : [...st.threat, b.dataset.v]; save(); renderProducts(); }; });
+  const rows = sections.filter((x) => x.governing);
+  $('copy-spec').hidden = !rows.length || !spec.threat.length;
+  $('prod-count').textContent = '';
+  if (!rows.length) { $('prod-list').innerHTML = '<p class="hint">Products appear once a vector crosses the line.</p>'; return; }
+  if (!spec.threat.length) { $('prod-list').innerHTML = '<p class="hint">Choose the vehicles the barrier must stop.</p>'; return; }
+  if (!catalogue) { $('prod-list').innerHTML = '<p class="hint">Loading products…</p>'; loadCatalogue().then((c) => { catalogue = c; renderProducts(); }).catch((e) => { $('prod-list').innerHTML = `<p class="warn">${esc(e.message)}. Check your connection, then choose a vehicle again.</p>`; }); return; }
+  let done = 0;
+  $('prod-list').innerHTML = rows.map((x) => {
+    const s = sectionSpec(x), found = s.tooFast.length ? [] : findProducts(catalogue, s.needs, { type: s.type }), same = found.filter((f) => f.level === 'same').length, picks = picksOf(s);
+    if (picks.length) done++;
+    return `<button type="button" class="prow" data-sec="${x.label}"><b>${x.label}</b><span>${s.needs.map((n) => esc(isoDesignation(n.classId, n.test))).join('<br>')}${s.tooFast.length ? `<span class="bad">${s.needs.length ? '<br>' : ''}${s.tooFast.map((t) => esc(`${ISO_CLASS[t.classId].name}: too fast for any test`)).join('<br>')}</span>` : ''}<small>${s.room == null ? 'room not known' : `${s.room.toFixed(1)} m to stop in`}</small>${picks.length ? `<em>${picks.map((p) => esc(p.product.name)).join(', ')}</em>` : ''}</span><span class="n">${s.tooFast.length ? '–' : same}<small>${same === 1 ? 'match' : 'matches'}</small></span></button>`;
+  }).join('');
+  $('prod-count').textContent = done ? `${done} of ${rows.length} chosen` : '';
+  $('prod-list').querySelectorAll('.prow').forEach((b) => { b.onclick = () => openFinder(b.dataset.sec); });
+}
+function openFinder(label) {
+  const find = () => sections.find((q) => q.label === label), x = find();
+  if (!x || !catalogue) return;
+  finderKey = sectionKey(x);
+  const head = () => { const s = sectionSpec(find()); $('fd-title').textContent = `Section ${s.label} · ${Math.round(s.length)} m`; $('fd-need').textContent = needText(s.needs).join(' and ') || 'Too fast for any test'; $('fd-room').value = s.room == null ? '' : s.room.toFixed(1); $('fd-room').disabled = project.locked; $('fd-roomnote').textContent = s.own.room == null ? (s.room == null ? 'no asset drawn' : 'to the asset') : 'set by you'; };
+  redrawFinder = mountFinder($('fd-body'), {
+    cat: catalogue, get: () => sectionSpec(find()), set: (c) => setSection(finderKey, c),
+    extra: project.locked || sections.filter((q) => q.governing).length < 2 ? [] : [{ text: 'Use for every section', run: (b) => {
+      const from = sectionSpec(find()); let n = 0;
+      for (const q of sections) { if (!q.governing) continue; const s = sectionSpec(q), ok = from.picks.filter((id) => { const p = catalogue.byId.get(id); return p && !s.tooFast.length && judgeProduct(p, s.needs); }); if (ok.length) { n++; setSection(sectionKey(q), { type: from.type, picks: ok }); } }
+      flash(b, from.picks.length > 0, `Used on ${n}`, 'Tick a product first');
+    } }],
+  });
+  $('fd-room').onchange = () => { const v = parseFloat($('fd-room').value); setSection(finderKey, { room: Number.isFinite(v) && v >= 0 ? v : null }); head(); redrawFinder(); };
+  head(); $('finder').showModal();
+}
+$('fd-close').addEventListener('click', () => $('finder').close());
+$('finder').addEventListener('click', (e) => { if (e.target === $('finder')) $('finder').close(); });
+$('copy-spec').addEventListener('click', async (e) => {
+  const paras = sections.filter((x) => x.governing).flatMap((x) => { const s = sectionSpec(x); return specText(s, picksOf(s)); });
+  flash(e.target, await copySpec(paras));
+});
 const midpointOf = (pts) => {
   const total = polylineLength(pts); let run = 0;
   for (let i = 0; i < pts.length - 1; i++) { const L = dist(pts[i], pts[i + 1]); if (run + L >= total / 2) { const f = (total / 2 - run) / (L || 1); return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * f, y: pts[i].y + (pts[i + 1].y - pts[i].y) * f }; } run += L; }

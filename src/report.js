@@ -4,6 +4,7 @@
 import { VEHICLES, KPH_PER_MPH, MASS_KG, MAX_TEST_SPEED_KPH, testSpeedText, buildRouteSpeeds, startArg } from './maths.js';
 import { resolveVector, pathLength } from './model.js';
 import { requiredProtection, isoDesignation, ISO_CLASS } from './summary.js';
+import { loadCatalogue, sectionNeeds, specOf, specText, judgeProduct } from './products.js';
 import { VERSION } from './version.js';
 import { loadJSON, getBlob, putBlob, deleteBlob } from './store.js';
 import { fillWordTemplate } from './wordtemplate.js';
@@ -36,7 +37,7 @@ const capsText = (v, A) => (v.caps || []).map((c) => (c.type === 'stop' ? 'force
 const SECTION_NAME = { STRAIGHT: 'Straight', CURVE_LEFT: 'Left curve', CURVE_RIGHT: 'Right curve' };
 
 // ---------- blocks ----------
-function buildBlocks(p, A, mapImage) {
+function buildBlocks(p, A, mapImage, catalogue = null) {
   const d = p.details || {};
   const issue = (p.issues || [])[p.issues?.length - 1];
   const B = [];
@@ -101,6 +102,25 @@ function buildBlocks(p, A, mapImage) {
     const gov = best.firm.slice().sort((a, b) => b.speeds[c.id] - a.speeds[c.id])[0];
     return [`${ISO_CLASS[c.id].name} [${ISO_CLASS[c.id].code}]`, c.name, Math.round(gov.angle), Math.round(A.conv(best.speeds[c.id])), best.tests[c.id] ?? `above ${MAX_TEST_SPEED_KPH[c.id]}`, best.label, gov.name];
   }), 2);
+
+  // Specification: only once the assessor has said which vehicles the barrier must stop.
+  const threat = specOf(p).threat, governed = A.sections.filter((s) => s.governing);
+  if (threat.length && governed.length) {
+    h(3, 'Barrier specification');
+    para(`The assessor chose the vehicles the barriers must stop: ${VEHICLES.filter((c) => threat.includes(c.id)).map((c) => c.name).join('; ')}.`);
+    let named = false;
+    for (const s of governed) {
+      const need = sectionNeeds(s, p);
+      const picks = (need.own.picks || []).map((id) => catalogue?.byId.get(id)).filter(Boolean).map((x) => judgeProduct(x, need.needs)).filter(Boolean);
+      if (picks.length) named = true;
+      const lines = specText({ label: s.label, length: s.length, ...need, type: need.own.type }, picks);
+      let run = [];
+      const flush = () => { if (run.length) list(run); run = []; };
+      for (const l of lines) { if (l.startsWith('• ')) run.push(l.slice(2)); else { flush(); para(l); } }
+      flush();
+    }
+    if (named) para(`Product test results come from ${catalogue.source.name}, read ${catalogue.source.read}. They are the published results, not a check of the test reports; being listed is not an endorsement.`, 'note');
+  }
 
   // 4 Vectors
   h(2, '4. Attack vectors');
@@ -229,7 +249,10 @@ async function main() {
   if (!project || !Array.isArray(project.vectors)) { $('report').innerHTML = '<p>No assessment found. Open the map page, build the assessment, then choose "Create report".</p>'; return; }
   const A = analyse(project);
   const img = { all: await getBlob(`report-map:${project.id}`), site: await getBlob(`report-map-site:${project.id}`) };
-  const B = buildBlocks(project, A, img);
+  // The product list is only needed for named products; without it the clause is performance only.
+  const cat = specOf(project).threat.length ? await loadCatalogue().catch(() => null) : null;
+  const B = buildBlocks(project, A, img, cat);
+  if (!cat && Object.values(specOf(project).sections).some((s) => s.picks?.length)) B.splice(2, 0, { t: 'callout', cls: 'warn', text: 'The product list did not load, so the products you chose are missing from this copy. Reload the page before saving it.' });
   document.title = `${project.title || 'Assessment'} – report`;
   const mark = [project.marking, project.details?.handling].filter(Boolean).join(' – ');
   $('mark-top').textContent = mark; $('mark-bottom').textContent = mark;

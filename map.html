@@ -16,6 +16,7 @@
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('vda-theme') || 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
 <link rel="stylesheet" href="vendor/maplibre-gl-4.7.1/maplibre-gl.css">
 <link rel="stylesheet" href="map.css">
+<link rel="stylesheet" href="products.css">
 </head>
 <body>
 <div id="app">
@@ -169,6 +170,14 @@
         <button id="copy-req" type="button">Copy for report</button>
       </div>
     </details>
+    <details id="sec-products" open>
+      <summary>Tested products <span id="prod-count" class="pill"></span></summary>
+      <div class="body">
+        <div id="threat" class="chips" role="group" aria-label="What the barrier must stop"></div>
+        <div id="prod-list"></div>
+        <button id="copy-spec" type="button" hidden>Copy specification</button>
+      </div>
+    </details>
 
       <button type="button" class="next" data-next="report">Next: project details and report →</button>
     </div>
@@ -251,6 +260,11 @@
     <div class="seg"><button type="button" id="fit" title="Show the whole site; press again to include the routes (F)">Fit site</button><button type="button" id="measure" data-tool="measure" title="Measure a distance or area on the map (M)">Measure</button></div>
   </div>
   <p id="toast" class="toast" role="status" hidden></p>
+  <dialog id="finder" aria-labelledby="fd-title">
+    <header><div><h2 id="fd-title"></h2><p id="fd-need"></p></div><button id="fd-close" class="icon" type="button" aria-label="Close">×</button></header>
+    <label class="inl" id="fd-roomrow">Room to stop <input id="fd-room" type="number" min="0" step="0.1" inputmode="decimal"> m <small id="fd-roomnote"></small></label>
+    <div id="fd-body"></div>
+  </dialog>
     <div id="pick-box" class="pickbox" hidden>
       <p id="pick-msg"></p>
       <form id="pick-form" class="inline" hidden>
