@@ -83,7 +83,7 @@ export function hovvaTable(sections, title) {
   return reportTable({
     title: title ? `${title} – sections in HOVVA order (asset first)` : 'Sections in HOVVA order (asset first)', numericFrom: 2,
     headers: ['No.', 'Type', 'Length (m)', 'Radius (m)', 'Note'],
-    rows: sections.map((s, i) => [i + 1, name[s.sType], r1(s.sLength), s.sType === 'STRAIGHT' ? '' : r1(s.radius), [i === 0 ? 'at the asset' : '', i === sections.length - 1 && sections.length > 1 ? 'start of route' : '', s.description || ''].filter(Boolean).join('; ')]),
+    rows: sections.map((s, i) => [i + 1, name[s.sType], r1(s.sLength), s.sType === 'STRAIGHT' ? '' : r1(s.radius), [i === 0 ? 'at the asset' : '', i === sections.length - 1 && sections.length > 1 ? 'start of route' : '', s.capAfter === 0 ? 'vehicle stops at the end of this section' : s.capAfter > 0 ? `slowed to ${Math.round(s.capAfter)} km/h at the end of this section` : '', s.description || ''].filter(Boolean).join('; ')]),
     notes: ['Left and right are the driver\'s left and right, driving towards the asset. Curve lengths are arc lengths.'],
   });
 }

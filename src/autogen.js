@@ -18,6 +18,7 @@
 // vectors, and the fastest per stretch of LoP are kept. Results are suggestions for the assessor.
 
 import { VEHICLES, MAX_RADIUS, buildRouteSpeeds } from './maths.js';
+import { splitLop } from './summary.js';
 import { polylineToSections } from './geometry/fillet.js';
 import { sub, add, mul, dist, dot, cross, centroid, pointInPolygon, nearestOnSegment, segmentIntersect, simplify, signedArea, offsetPolygon } from './geometry/polygon.js';
 
@@ -142,41 +143,61 @@ function roadGraph(roads) {
   return { nodes, segments };
 }
 
-// All simple paths leaving `start` (via first node(s)) until `budget` metres or a dead end.
-function walkBack(firstHops, budget, cap = 60) {
+// Routes along the network leaving `start` (via first node(s)) until `budget` metres or a dead end.
+// The straightest are followed first, since those are the fast ones, so the limit on how many are
+// kept drops the winding routes. A vehicle never turns back the way it came: no route reuses the
+// piece of road it set off along, and turns sharper than 150° are not taken.
+const MIN_IMPACT_ANGLE = 10; // degrees
+const MAX_ROAD_TURN = (150 * Math.PI) / 180;
+const turnBetween = (a, b) => Math.abs(Math.atan2(cross(a, b), dot(a, b)));
+function walkBack(firstHops, budget, cap = 40, maxSteps = 1500) {
   const out = [];
-  const stack = firstHops.map(({ node, len, from }) => ({ path: [from, node.p], seen: new Set([node.k]), node, used: len }));
-  while (stack.length && out.length < cap) {
-    const cur = stack.pop();
-    if (cur.used >= budget) { out.push({ path: cur.path, reachedRadius: true }); continue; }
-    const next = cur.node.edges.filter((e) => !cur.seen.has(e.to.k));
-    if (!next.length) { out.push({ path: cur.path, reachedRadius: false }); continue; }
-    for (const e of next) {
+  const open = []; // binary heap, least total turning first
+  const push = (n) => { open.push(n); let i = open.length - 1; while (i) { const q = (i - 1) >> 1; if (open[q].turned <= open[i].turned) break; [open[q], open[i]] = [open[i], open[q]]; i = q; } };
+  const pop = () => {
+    const top = open[0], last = open.pop();
+    if (open.length) { open[0] = last; let i = 0; for (;;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < open.length && open[c].turned < open[m].turned) m = c; if (m === i) break; [open[m], open[i]] = [open[i], open[m]]; i = m; } }
+    return top;
+  };
+  for (const { node, len, from, behind } of firstHops) {
+    if (len < 1e-6) continue;
+    if (len >= budget) { out.push({ path: [from, add(from, mul(sub(node.p, from), budget / len))], reachedRadius: true }); continue; }
+    push({ path: [from, node.p], seen: new Set([node.k, behind]), node, used: len, dir: sub(node.p, from), turned: 0 });
+  }
+  for (let steps = 0; open.length && out.length < cap && steps < maxSteps; steps++) {
+    const cur = pop();
+    let moved = false;
+    for (const e of cur.node.edges) {
+      if (cur.seen.has(e.to.k)) continue;
+      const dir = sub(e.to.p, cur.node.p), turn = turnBetween(cur.dir, dir);
+      if (turn > MAX_ROAD_TURN) continue;
+      moved = true;
       const remain = budget - cur.used;
-      if (e.len >= remain) {
-        const f = remain / e.len;
-        out.push({ path: [...cur.path, add(cur.node.p, mul(sub(e.to.p, cur.node.p), f))], reachedRadius: true });
-      } else {
-        const seen = new Set(cur.seen); seen.add(e.to.k);
-        stack.push({ path: [...cur.path, e.to.p], seen, node: e.to, used: cur.used + e.len });
-      }
+      if (e.len >= remain) out.push({ path: [...cur.path, add(cur.node.p, mul(dir, remain / e.len))], reachedRadius: true });
+      else { const seen = new Set(cur.seen); seen.add(e.to.k); push({ path: [...cur.path, e.to.p], seen, node: e.to, used: cur.used + e.len, dir, turned: cur.turned + turn }); }
     }
+    if (!moved) out.push({ path: cur.path, reachedRadius: false });
   }
   return out;
 }
+
+// Whether two suggestions are really the same approach: same section, close together where they
+// cross the line, and coming from the same place.
+const sameApproach = (a, b) => a.section === b.section && dist(a.points[a.points.length - 1], b.points[b.points.length - 1]) < 40 && dist(a.points[0], b.points[0]) < 60;
 
 /**
  * @returns {{ candidates: object[], all: object[], stats: object }} candidates (kept, fastest first) and all found, each
  *   { points, vertexOptions, start, kind, lopId, s, speeds, worst, note }
  */
-export function generateVectors({ lops, assets = [], obstacles = [], roads = [], radius = 440, step = 10, binLength = 25, maxResults = 10, roadReach = 60, clearance = 1, openGround = true }) {
+export function generateVectors({ lops, assets = [], obstacles = [], roads = [], radius = 440, step = 10, binLength = 25, maxResults = 10, roadReach = 60, clearance = 1, openGround = true, distinct = true }) {
   const index = makeObstacleIndex([...obstacles, ...assets.map((a) => a.points)], clearance);
   // Impact angle (0–90°) of the final leg against the LoP at the sample point.
   const angleAt = (pts, tangent) => {
     const a = pts[pts.length - 2], b = pts[pts.length - 1], d = sub(b, a), l = Math.hypot(d.x, d.y);
     return (Math.asin(Math.min(1, Math.abs(cross(d, tangent)) / l)) * 180) / Math.PI;
   };
-  const push = (c, smp) => all.push({ ...c, angle: angleAt(c.points, smp.tangent) });
+  // A route that runs along the line rather than into it is not an attack on it.
+  const push = (c, smp) => { const angle = angleAt(c.points, smp.tangent); if (angle >= MIN_IMPACT_ANGLE) all.push({ ...c, angle }); };
   const lopLines = lops.map((l) => (l.closed ? [...l.points, l.points[0]] : l.points));
   // Where a ray first meets any LoP (beyond the start), as a fraction.
   const lopHit = (a, b) => {
@@ -187,6 +208,14 @@ export function generateVectors({ lops, assets = [], obstacles = [], roads = [],
     }
     return best;
   };
+  // Which lettered section of its line (see summary.js) a sample at distance s along it falls in.
+  const cuts = new Map(lops.map((l) => {
+    const P = l.points, ends = []; let run = 0;
+    for (let i = 0; i < (l.closed ? P.length : P.length - 1); i++) { run += dist(P[i], P[(i + 1) % P.length]); ends.push(run); }
+    const of = []; splitLop(l).forEach((sec, k) => sec.edges.forEach((e) => { of[e] = `${l.id}:${k}`; }));
+    return [l.id, { ends, of }];
+  }));
+  const sectionAt = (lopId, at) => { const c = cuts.get(lopId); const i = c.ends.findIndex((e) => at <= e + 1e-6); return c.of[i < 0 ? c.ends.length - 1 : i]; };
   const graph = roadGraph(roads);
   const all = [];
   let rays = 0, roadPaths = 0;
@@ -262,15 +291,18 @@ export function generateVectors({ lops, assets = [], obstacles = [], roads = [],
         for (const q of picked) {
           const budget = radius - q.d;
           const hops = [
-            { node: q.seg.a, len: dist(q.point, q.seg.a.p), from: q.point },
-            { node: q.seg.b, len: dist(q.point, q.seg.b.p), from: q.point },
+            { node: q.seg.a, len: dist(q.point, q.seg.a.p), from: q.point, behind: q.seg.b.k },
+            { node: q.seg.b, len: dist(q.point, q.seg.b.p), from: q.point, behind: q.seg.a.k },
           ];
           for (const w of walkBack(hops, budget)) {
             roadPaths++;
             const toLop = unit(sub(smp.p, q.point));
             const route = [...w.path].reverse(); // far end → road point
+            // Leaving the road back the way it came is turning round, not an approach.
+            if (turnBetween(sub(q.point, route[route.length - 2]), toLop) > MAX_ROAD_TURN) continue;
             // Skip roads that pass through the protected side before the final leg.
             if (route.some((pt, i) => i > 0 && lopHit(route[i - 1], pt) !== null)) continue;
+            if (lopHit(q.point, add(smp.p, mul(toLop, -0.5))) !== null) continue; // meets the line somewhere else first
             let pts = simplify([...route, smp.p, add(smp.p, mul(toLop, 1))], 1.5);
             if (pts.length < 2) continue;
             try {
@@ -304,7 +336,14 @@ export function generateVectors({ lops, assets = [], obstacles = [], roads = [],
     }
     if (!cur || better(c, cur)) bins.set(k, c);
   }
-  const candidates = [...bins.values()].sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0)).slice(0, maxResults);
+  const ranked = [...bins.values()].sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
+  // The fastest approach to every section comes first, so each section gets a figure; then the
+  // fastest of the rest, leaving out near-copies of one already kept.
+  for (const c of ranked) c.section = sectionAt(c.lopId, c.s);
+  const kept = [];
+  for (const c of ranked) if (kept.length < maxResults && !kept.some((k) => k.section === c.section)) kept.push(c);
+  for (const c of ranked) if (kept.length < maxResults && !kept.includes(c) && !(distinct && kept.some((k) => sameApproach(k, c)))) kept.push(c);
+  const candidates = kept.sort((a, b) => (better(a, b) ? -1 : better(b, a) ? 1 : 0));
   return { candidates, all, stats: { samples: all.length, rays, roadPaths, refined, bins: bins.size } };
 }
 

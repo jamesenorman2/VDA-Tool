@@ -168,3 +168,11 @@ test('speed-limit point on a drawn vector is placed by projecting onto the route
   close(r.caps[0].at, 60, 1e-6);
   assert.deepEqual(speedsAtAsset(r.sections, 'ROLLING'), speedsAtAsset([{ sType: 'STRAIGHT', sLength: 90, radius: 150 }], 'STANDING'));
 });
+
+test('a route that doubles back on itself is a stop: the vehicle restarts from rest', () => {
+  const back = polylineToSections([P(0, 0), P(200, 0), P(100, 0.1)]);
+  assert.ok(back.warnings.some((w) => /doubles back/.test(w)));
+  const rest = polylineToSections([P(200, 0), P(100, 0.1)]);
+  const a = speedsAtAsset(back.sections, 'ROLLING'), b = speedsAtAsset(rest.sections, 'STANDING');
+  for (const v of VEHICLES) close(a[v.id], b[v.id], 0.5);
+});

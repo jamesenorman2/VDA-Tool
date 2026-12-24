@@ -43,34 +43,13 @@
     <div id="steps-body">
     <div class="step" data-step="site">
 
-    <details id="sec-map" open>
-      <summary>Map</summary>
-      <div class="body">
-        <label>Basemap
-          <select id="basemap">
-            <option value="streets">Streets</option>
-            <option value="satellite">Satellite</option>
-            <option value="none">None (plan only)</option>
-          </select></label>
-        <form id="search-form" class="inline">
-          <input id="search" placeholder="Address, postcode or lat, lng" aria-label="Search for a place">
-          <button>Go</button>
-        </form>
-        <p class="hint" id="search-status"></p>
-        <details class="sub" id="key-box">
-          <summary>MapTiler key <span id="key-state" class="pill"></span></summary>
-          <p class="hint" id="key-hint"></p>
-          <form id="key-form" class="inline">
-            <input id="key" type="password" autocomplete="off" placeholder="Paste key" aria-label="MapTiler key">
-            <button>Save</button>
-          </form>
-        </details>
-        <p class="warn" id="egress-warn" hidden>This project is marked above OFFICIAL. Map tiles and address search send this site's location to third parties.</p>
-      </div>
-    </details>
-
+    <section class="lead">
+      <h2>Find the site</h2>
+      <p class="hint">Search for it at the top of the map, or press the location button when you are there. Add a site plan if you have one, then go on to the asset.</p>
+      <p class="warn" id="egress-warn" hidden>This project is marked above OFFICIAL. Map tiles and address search send this site's location to third parties.</p>
+    </section>
     <details id="sec-plan" open>
-      <summary>Site plan</summary>
+      <summary>Site plan <span class="pill">optional</span></summary>
       <div class="body">
         <label class="file">Upload plan (PDF, PNG or JPG) <input id="plan-file" type="file" accept="application/pdf,image/png,image/jpeg"></label>
         <div id="pdf-pick" class="inline wrap" hidden>
@@ -88,14 +67,16 @@
           </div>
           <dl class="facts" id="plan-facts"></dl>
         </div>
-        <div id="pick-box" class="pickbox" hidden>
-          <p id="pick-msg"></p>
-          <form id="pick-form" class="inline" hidden>
-            <input id="pick-dist" type="number" min="0" step="any" placeholder="Distance (m)" aria-label="Real distance in metres">
-            <button>Apply</button>
-          </form>
-          <button id="pick-cancel" class="quiet">Cancel</button>
-        </div>
+      </div>
+    </details>
+    <details id="key-box">
+      <summary>Map key <span id="key-state" class="pill"></span></summary>
+      <div class="body">
+        <p class="hint" id="key-hint"></p>
+        <form id="key-form" class="inline">
+          <input id="key" type="password" autocomplete="off" placeholder="Paste MapTiler key" aria-label="MapTiler key">
+          <button>Save</button>
+        </form>
       </div>
     </details>
 
@@ -103,24 +84,31 @@
     </div>
     <div class="step" data-step="protect">
     <details id="sec-draw" open>
-      <summary>Site</summary>
+      <summary>What to protect</summary>
       <div class="body">
-        <h4>Asset</h4>
+        <button data-tool="asset-tap" class="primary big">Tap the building</button>
+        <label class="chk"><input type="checkbox" id="quick" checked> Then add the line of protection and find the routes</label>
+        <label class="inl">Standoff <input id="standoff" type="number" min="0" step="any" value="10" aria-label="Standoff from the asset in metres"> m from the building to the line</label>
+        <h4>Or draw it</h4>
         <div class="btnrow">
-          <button data-tool="asset-tap" class="primary">Tap a building</button>
-          <button data-tool="asset-draw">Draw outline</button>
-          <button data-tool="asset-rect">Rectangle</button>
+          <button data-tool="asset-draw">Asset outline</button>
+          <button data-tool="asset-rect">Asset rectangle</button>
         </div>
-        <h4>Line of protection</h4>
-        <div class="inline wrap">
-          <label class="inl">Standoff <input id="standoff" type="number" min="0" step="any" value="10" aria-label="Standoff from the asset in metres"> m</label>
-          <button id="lop-auto">Create around the asset</button>
-        </div>
+      </div>
+    </details>
+    <details id="sec-lop" open>
+      <summary>Line of protection</summary>
+      <div class="body">
         <div class="btnrow">
+          <button id="lop-auto">Create round the asset</button>
           <button data-tool="lop-draw">Draw line</button>
-          <button data-tool="lop-loop">Draw closed loop</button>
+          <button data-tool="lop-loop">Draw loop</button>
         </div>
-        <h4>Obstacles <span class="pill" id="obs-count"></span></h4>
+      </div>
+    </details>
+    <details id="sec-obs" open>
+      <summary>Obstacles <span class="pill" id="obs-count"></span></summary>
+      <div class="body">
         <div class="btnrow">
           <button id="osm-load">Load buildings and roads</button>
           <button data-tool="obstacle-draw">Draw obstacle</button>
@@ -135,27 +123,36 @@
     <details id="sec-vectors" open>
       <summary>Vectors <span id="vec-count" class="pill"></span></summary>
       <div class="body">
-        <div class="autogen">
-          <div class="inline wrap">
-            <label class="inl">Study radius <input id="ag-radius" type="number" min="50" max="1000" step="10" value="440" aria-label="Study radius in metres"> m</label>
-            <label class="inl">Keep <input id="ag-max" type="number" min="1" max="50" value="10" aria-label="Number of suggestions"></label>
+        <button id="ag-run" class="primary big">Find attack vectors</button>
+        <p class="hint" id="ag-status" aria-live="polite">Finds the fastest approach to each section of the line. Buildings, walls and water block every route.</p>
+        <details class="sub">
+          <summary>Search options</summary>
+          <div class="autogen">
+            <label>Routes
+              <select id="ag-ground">
+                <option value="roads">Follow roads, then up to 60 m off the road</option>
+                <option value="open">Roads and open ground (grass, verges, car parks)</option>
+              </select></label>
+            <div class="inline wrap">
+              <label class="inl">Study radius <input id="ag-radius" type="number" min="50" max="1000" step="10" value="440" aria-label="Study radius in metres"> m</label>
+              <label class="inl">Keep <input id="ag-max" type="number" min="1" max="50" value="10" aria-label="Number of suggestions"></label>
+            </div>
           </div>
-          <label>Routes
-            <select id="ag-ground">
-              <option value="roads">Follow roads, then up to 60 m off the road to the line</option>
-              <option value="open">Roads and open ground (grass, verges, car parks)</option>
-            </select></label>
-          <button id="ag-run" class="primary">Find attack vectors</button>
-          <p class="hint" id="ag-status">Finds the fastest approaches to each line of protection. Buildings, walls, lakes, ponds and rivers block every route. Results are suggestions: accept or reject each one.</p>
+        </details>
+        <div id="review-bar" hidden>
+          <span id="review-count"></span>
+          <button id="review-go" type="button" class="primary">Review</button>
+          <button id="review-all" type="button">Accept all</button>
         </div>
-        <button data-tool="vector-draw">Draw a vector yourself</button>
-        <label>Speeds in
-          <select id="unit"><option value="KPH">km/h</option><option value="MPH">mph</option></select></label>
         <ol id="vec-list"></ol>
-        <button id="copy-all" type="button">Copy accepted and drawn vectors for report</button>
         <div class="btnrow">
-          <button id="vec-clear-sugg" type="button">Clear suggestions</button>
-          <button id="vec-clear-all" type="button">Clear all vectors</button>
+          <button data-tool="vector-draw">Draw a vector</button>
+          <button id="copy-all" type="button">Copy for report</button>
+          <label class="inl">Speeds in <select id="unit"><option value="KPH">km/h</option><option value="MPH">mph</option></select></label>
+        </div>
+        <div class="btnrow">
+          <button id="vec-clear-sugg" type="button" class="quiet">Clear suggestions</button>
+          <button id="vec-clear-all" type="button" class="quiet">Clear all vectors</button>
         </div>
         <p class="hint" id="vec-clear-status" aria-live="polite"></p>
       </div>
@@ -221,6 +218,7 @@
           <li>Braking into a bend is instant and the bend speed is held throughout; vehicles never exceed their class's top speed.</li>
           <li>Everything that is not an obstacle counts as drivable at road grip, including grass, verges and kerbs, which overstates speed there.</li>
           <li>Bends use the largest radius that fits and keeps clear of obstacles (a driver cutting corners). Found vectors keep 1 m clear of obstacles; drawn vectors are taken as drawn.</li>
+          <li>Found routes never turn round on the spot, and ones that only glance along the line (under 10°) are left out. A drawn route that doubles back starts again from rest where it turns.</li>
           <li>Found vectors: straight runs, runs round building corners and routes along the road network up to the study radius. Obstacles are buildings and mapped walls and vehicle barriers from OpenStreetMap, plus any you draw; fences, hedges, gates and bollards are not counted. A run that starts at an obstacle starts from rest. They are suggestions and need checking: missing or extra buildings in OpenStreetMap change the results.</li>
           <li>The speed engine has been checked against NPSA HOVVA: all 156 test values (13 routes, standing and rolling starts, six vehicle classes) were identical.</li>
           <li>Impact energy uses nominal class masses (1.5, 2.5, 3.5, 7.5, 18 and 30 t).</li>
@@ -233,6 +231,7 @@
     <p class="madeby">Made by James Norman</p>
     <footer id="side-foot">
       <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button id="redo" title="Redo (Ctrl+Y)">Redo</button>
       <button id="map-clear" title="Remove every asset, line of protection, obstacle and vector">Clear map</button>
       <label class="chk"><input type="checkbox" id="snap" checked> Snap</label>
     </footer>
@@ -241,6 +240,25 @@
   <button id="side-show" type="button" hidden title="Show the panel">☰ Panel</button>
   <section id="detail-box" aria-live="polite" aria-label="Selected item"><button id="detail-close" class="icon" type="button" title="Close (Esc)" aria-label="Close">×</button><div id="vec-detail"></div></section>
   <div id="map" aria-label="Map"></div>
+  <div id="topbar">
+    <form id="search-form" role="search">
+      <input id="search" type="search" autocomplete="off" placeholder="Find a place, postcode or lat, lng" aria-label="Find a place" aria-controls="search-list">
+      <ul id="search-list" hidden></ul>
+    </form>
+    <div id="basemap" class="seg" role="group" aria-label="Background map">
+      <button type="button" data-base="streets">Map</button><button type="button" data-base="satellite">Satellite</button><button type="button" data-base="none">None</button>
+    </div>
+    <div class="seg"><button type="button" id="fit" title="Show the whole site; press again to include the routes (F)">Fit site</button><button type="button" id="measure" data-tool="measure" title="Measure a distance or area on the map (M)">Measure</button></div>
+  </div>
+  <p id="toast" class="toast" role="status" hidden></p>
+    <div id="pick-box" class="pickbox" hidden>
+      <p id="pick-msg"></p>
+      <form id="pick-form" class="inline" hidden>
+        <input id="pick-dist" type="number" min="0" step="any" placeholder="Distance (m)" aria-label="Real distance in metres">
+        <button>Apply</button>
+      </form>
+      <button id="pick-cancel" class="quiet">Cancel</button>
+    </div>
   <div id="drawbar" hidden>
     <div class="db-top"><b id="db-title"></b><span id="db-measure"></span></div>
     <p id="db-hint"></p>
