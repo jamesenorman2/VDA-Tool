@@ -9,6 +9,7 @@
   async function signOut() {
     try { localStorage.removeItem('sb-rabgawsevqkcdpbxzgak-auth-token'); } catch (e) { /* old way: or signin.js would sign them back in */ }
     try { await fetch('/api/session', { method: 'DELETE' }); } catch (e) { alert('Could not sign out: no connection.'); return; }
+    if (window.forgetCopy) await forgetCopy();
     location.href = '/login.html';
   }
 

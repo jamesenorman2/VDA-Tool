@@ -115,7 +115,7 @@
   $('continueBtn').onclick = function () { location.replace(next); };
   $('outBtn').onclick = async function () {
     try { localStorage.removeItem(OLD_SAVED); } catch (e) { /* old way */ }
-    try { await api('DELETE'); say(''); show('signedOut'); } catch (e) { say(e.message, false); }
+    try { await api('DELETE'); forgetCopy(); say(''); show('signedOut'); } catch (e) { say(e.message, false); }
   };
 
   async function start() {
@@ -127,6 +127,7 @@
       if (why === 'admin_only') next = '/'; else text = '';
       $('whoami').textContent = me.email; show('signedIn');
     } catch (e) {
+      if (e.reason) forgetCopy();   // turned away: the offline copy goes too (install.js)
       if (e.reason === 'none' || e.reason === 'expired') { if (await moveAcross()) return; } else text = e.message;
       show('signedOut');
     }

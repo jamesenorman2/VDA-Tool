@@ -40,8 +40,10 @@ Checking against NPSA HOVVA (which takes sections from the asset outwards): see 
 
 The tool installs on Windows, Mac, Android and iPhone. Press **Install app** at the top of the page (Chrome, Edge),
 or on an iPhone or iPad use Safari's Share button and *Add to Home Screen*. It opens in its own window at the map.
-It still needs a connection and a sign-in: `sw.js` keeps only a "you're offline" page and its icon on the device, never
-the tool's own pages. Pieces: `site.webmanifest`, `install.js` (the button), `sw.js`, `offline.html`.
+It works with no connection too: once someone signed in has opened a page, `sw.js` keeps one complete copy of the tool on that
+device and uses it only when the network fails. The map picture, place search and OpenStreetMap look-ups still need a connection.
+Signing out, or being turned away by the sign-in page, removes the copy; it also stops opening 30 days after the last signed-in
+visit. A new page, script or style must be added to `FILES` in `sw.js` (a test checks). Pieces: `site.webmanifest`, `install.js` (the button), `sw.js`, `offline.html`.
 
 ## Sign-in
 

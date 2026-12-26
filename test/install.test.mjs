@@ -20,7 +20,7 @@ test('the install files load without signing in, and the tool itself does not', 
   for (const p of ['/', '/index.html', '/map.html', '/report.html', '/admin.html', '/src/mapapp.js', '/src/model.js']) assert.equal(guarded(p), true, p);
 });
 
-test('the service worker stores only public files, so nothing behind the sign-in stays on the device', () => {
+test('what the service worker stores for everyone is public; the tool itself is only stored by someone signed in', () => {
   const keep = [...fs.readFileSync(file('sw.js'), 'utf8').match(/KEEP = \[(.*?)\]/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   assert.ok(keep.length);
   for (const p of keep) { assert.equal(guarded(p), false, p); assert.ok(fs.existsSync(file(p)), p); }
