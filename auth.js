@@ -24,7 +24,7 @@
 
   async function session() { var r = await sb.auth.getSession(); setCookie(r.data.session); return r.data.session; }
   async function role() { var r = await sb.rpc('vda_my_role'); return r.error ? null : r.data; }
-  async function signOut() { await sb.auth.signOut(); setCookie(null); location.href = '/login.html'; }
+  async function signOut() { await sb.auth.signOut(); setCookie(null); if (window.forgetCopy) await forgetCopy(); location.href = '/login.html'; }
 
   // Header badge: "email · Admin · Sign out" on protected pages that include <span id="vdaUser">.
   async function mountBadge() {
