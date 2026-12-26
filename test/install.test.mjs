@@ -32,3 +32,10 @@ test('every page of the tool can be installed from', () => {
     assert.ok(s.includes('rel="manifest"') && s.includes('src="install.js"'), f);
   }
 });
+
+test('the manifest is asked for with the visitor\'s cookies, or Vercel\'s own login turns it away and Android cannot install', () => {
+  for (const f of fs.readdirSync(file('.')).filter((f) => f.endsWith('.html'))) {
+    const link = (fs.readFileSync(file(f), 'utf8').match(/<link rel="manifest"[^>]*>/) || [])[0];
+    if (link) assert.ok(link.includes('crossorigin="use-credentials"'), f);
+  }
+});
