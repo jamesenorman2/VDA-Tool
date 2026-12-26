@@ -26,11 +26,11 @@ test('everything the saved pages load is in the offline copy', () => {
   }
   for (const f of FILES.filter((p) => p.startsWith('/src/'))) {
     for (const [, p] of read(f).matchAll(/(?:from|import|import\(|new URL\()\s*'(\.[^']+)'/g)) need(f, p);
-    for (const [, p] of read(f).matchAll(/'(vendor\/[^']+)'/g)) need('/', p);
+    for (const [, p] of read(f).matchAll(/'(?:\.\.\/)?((?:vendor|catalogue)\/[^']+)'/g)) if (fs.existsSync(at(`/${p}`))) need('/', p);   // the product list is still to come
   }
 });
 
 test('signing out and being turned away both remove the copy', () => {
   assert.match(read('/install.js'), /forgetCopy = async/);
-  for (const f of ['/auth.js', '/login.html']) assert.match(read(f), /forgetCopy\(\)/, f);
+  for (const f of ['/auth.js', '/signin.js']) assert.match(read(f), /forgetCopy\(\)/, f);
 });

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="manifest" href="site.webmanifest" crossorigin="use-credentials">
+<meta name="theme-color" content="#000000">
+<title>Tested products – VDA Tool</title>
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('vda-theme') || 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="products.css">
+<script defer src="auth.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div><h1>Tested products <span class="version" id="version"></span></h1></div>
+  <nav><a href="map.html">Map</a><a href="index.html">Route calculator</a><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
+<main id="find-page">
+  <section class="panel">
+    <div id="threat" class="chips" role="group" aria-label="What the barrier must stop"></div>
+    <div id="speeds" class="speeds"></div>
+  </section>
+  <section class="panel" id="finder-body"><p class="hint">Loading products…</p></section>
+</main>
+<p class="madeby">Made by James Norman</p>
+<script type="module" src="src/productspage.js"></script>
+</body>
+</html>

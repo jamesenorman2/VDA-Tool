@@ -5,9 +5,9 @@
 const APP = 'vda';
 const STAMP = ['/config.js', '/src/version.js'];   // different whenever a new version is live; config.js is only served to signed-in people
 const FILES = [
-  '/', '/map.html', '/report.html', '/map.css', '/report.css', '/style.css', '/config.js', '/auth.js', '/install.js',
+  '/', '/map.html', '/report.html', '/products.html', '/products.css', '/map.css', '/report.css', '/style.css', '/config.js', '/auth.js', '/install.js',
   '/favicon.ico', '/site.webmanifest', '/icons/favicon.svg', '/icons/icon-180.png', '/icons/icon-192.png',
-  '/src/app.js', '/src/autogen-worker.js', '/src/autogen.js', '/src/calibrate.js', '/src/copy.js', '/src/frames.js',
+  '/src/app.js', '/src/autogen-worker.js', '/src/autogen.js', '/src/calibrate.js', '/src/copy.js', '/src/finder.js', '/src/products.js', '/src/productspage.js', '/src/frames.js',
   '/src/geometry/clip.js', '/src/geometry/fillet.js', '/src/geometry/polygon.js', '/src/mapapp.js', '/src/maths.js',
   '/src/model.js', '/src/osm.js', '/src/panel.js', '/src/profile.js', '/src/quickentry.js', '/src/report.js',
   '/src/sketch.js', '/src/store.js', '/src/summary.js', '/src/theme.js', '/src/version.js', '/src/wordtemplate.js',
