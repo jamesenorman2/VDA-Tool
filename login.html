@@ -87,12 +87,12 @@ if (hashErr) show(hashErr.replace(/\+/g, ' ') + '. Links work once, and a newer 
 async function refresh() {
   if (!window.VDA_AUTH) { show('Sign-in service could not load. Check your connection and refresh.', false); return; }
   const s = await VDA_AUTH.session();
-  if (!s) { $('signedIn').style.display = 'none'; $('signedOut').style.display = ''; return; }
+  if (!s) { $('signedIn').style.display = 'none'; $('signedOut').style.display = ''; forgetCopy(); return; }
   $('signedOut').style.display = 'none'; $('signedIn').style.display = '';
   $('whoami').textContent = s.user.email;
   const role = await VDA_AUTH.role();
   if (role) { $('continueBtn').style.display = ''; $('notAllowed').style.display = 'none'; if (!params.get('reason')) location.replace(next); }
-  else { $('continueBtn').style.display = 'none'; $('notAllowed').style.display = ''; }
+  else { $('continueBtn').style.display = 'none'; $('notAllowed').style.display = ''; if (navigator.onLine) forgetCopy(); }
 }
 
 $('form').addEventListener('submit', async e => {

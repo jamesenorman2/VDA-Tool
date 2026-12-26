@@ -173,6 +173,9 @@ function toast(text) {
   el.textContent = text; el.hidden = !text;
   if (text && !text.endsWith('…')) toastTimer = setTimeout(() => { el.hidden = true; }, 6000);
 }
+const noSignal = () => toast('No connection. The map picture, place search and building look-up are off. Drawing, saving and reports still work.');
+if (!navigator.onLine) noSignal();
+addEventListener('offline', noSignal);
 const canSee = (el) => { const b = el.getBoundingClientRect(); return b.width > 0 && el.contains(document.elementFromPoint(b.left + 8, b.top + 6)); };
 for (const id of ['osm-status', 'ag-status', 'plan-status', 'vec-clear-status', 'proj-status']) {
   new MutationObserver(() => { if (canSee($(id))) $('toast').hidden = true; else toast($(id).textContent); }).observe($(id), { childList: true, characterData: true, subtree: true });
