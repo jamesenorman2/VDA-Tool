@@ -18,6 +18,8 @@
     if (!el) return;
     var me = await session();
     if (!me) return;
+    // Links to the administrator's own handbook and notes: nobody else can open those, so nobody else is shown them.
+    if (me.role === 'admin') document.querySelectorAll('[data-owner]').forEach(function (n) { n.hidden = false; });
     el.textContent = '';
     var who = document.createElement('span'); who.className = 'vda-who'; who.textContent = me.email + (me.role === 'admin' ? ' (admin)' : '');
     el.appendChild(who);

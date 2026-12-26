@@ -101,3 +101,9 @@ thead th { background: var(--thead); }
 .topbar .user a { color: inherit; }
 .madeby { text-align: center; font-size: .75rem; color: var(--muted); margin: 1.5rem 0 1rem; }
 @media print { .cards { grid-template-columns: repeat(3, 1fr); } }
+
+/* Links to the administrator's handbook, documents and notes (auth.js shows them) */
+.toollinks { display: flex; flex-wrap: wrap; justify-content: center; gap: .2rem 1.1rem; margin: 1.2rem 1rem 0; font-size: .85rem; }
+.toollinks[hidden] { display: none; }
+.toollinks a { color: var(--fg); text-decoration: none; padding: .35rem 0; } .toollinks a:hover { text-decoration: underline; }
+.opened[hidden] { display: none; } .opened { grid-column: 1 / -1; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }

@@ -242,3 +242,9 @@ button.big { width: 100%; padding: .65rem; font-size: .95rem; }
   button, .buttonlike { min-height: 36px; } #steps button, #check-items li button, button.icon { min-height: 0; } input, select, textarea { font-size: 16px !important; min-height: 36px; box-sizing: border-box; } input[type="checkbox"] { min-height: 0; width: 18px; height: 18px; }
 }
 @media (max-width: 760px) { body.drawing #detail-box, body.drawing #app #detail-box { display: none; } }
+
+/* Links to the administrator's handbook, documents and notes (auth.js shows them) */
+.toollinks { display: flex; flex-wrap: wrap; justify-content: center; gap: .2rem 1.1rem; margin: 1.2rem 1rem 0; font-size: .85rem; }
+.toollinks[hidden] { display: none; }
+.toollinks a { color: var(--fg); text-decoration: none; padding: .35rem 0; } .toollinks a:hover { text-decoration: underline; }
+@media (max-width: 760px) { .toollinks { order: 8; margin-top: .4rem; } }

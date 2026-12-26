@@ -1,9 +1,10 @@
 import { VEHICLES, KPH_PER_MPH, MAX_RADIUS, buildRouteSpeeds, chartSeries, validateSection, startArg } from './maths.js';
 import { VERSION } from './version.js';
 import { mountThemeToggle } from './theme.js';
-import { reportTable, copyRich, svgToPng, copyImage, flash, hovvaTable } from './copy.js';
+import { reportTable, copyRich, svgToPng, copyImage, flash, hovvaTable, sourceLine } from './copy.js';
 import { buildSketch } from './sketch.js';
 import { parseQuickEntry } from './quickentry.js';
+import { readRouteHash, routeHash } from './routelink.js';
 
 const KEY = 'vda-tool-state-v1';
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,21 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // displayed, numbered and extended: FROM_START shows the start of the route first, asset last.
 let state = { sections: [], counter: 1, start: 'ROLLING', unit: 'KPH', order: 'FROM_START', title: '' };
 try { Object.assign(state, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* ignore */ }
+// Opened from a link that carries a route (a saved note): show that route, and keep the one that was here to put back.
+let before = null;
+function openRoute() {
+  const linked = readRouteHash(location.hash);
+  if (!linked) return false;
+  const had = JSON.stringify(state);
+  const same = state.sections.length && routeHash(state) === routeHash(linked);
+  history.replaceState(null, '', location.pathname + location.search);
+  if (same) return false;
+  before = state.sections.some((s) => s.sLength > 0) ? had : null;
+  let id = 1;
+  state = { ...state, ...linked, sections: linked.sections.map((s) => ({ id: id++, radius: MAX_RADIUS, ...s })), counter: id };
+  return true;
+}
+const opened = openRoute();
 state.order = 'FROM_START'; // entry order is always start of route → asset
 if (!['ROLLING', 'STANDING', 'ENTRY'].includes(state.start)) state.start = 'ROLLING';
 const START = () => startArg(state.start, state.entryKph);
@@ -244,6 +260,18 @@ $('version').textContent = `v${VERSION}`;
 $('print-version').textContent = `VDA Tool v${VERSION}`;
 mountThemeToggle($('theme'));
 $('title').value = state.title;
+function showState() {
+  document.querySelectorAll('input[name="unit"],input[name="start"]').forEach((r) => { r.checked = state[KEYS[r.name]] === r.value; });
+  $('title').value = state.title; showEntry(); renderRows(); update();
+}
+function showOpened() {
+  $('opened').hidden = false;
+  $('opened').querySelector('span').textContent = 'This is the route from the link you opened.';
+  $('opened').querySelector('button').hidden = !before;
+}
+$('opened').querySelector('button').onclick = () => { state = JSON.parse(before); before = null; $('opened').hidden = true; showState(); };
+if (opened) showOpened();
+addEventListener('hashchange', () => { if (openRoute()) { showOpened(); showState(); } });
 $('title').oninput = (e) => { state.title = e.target.value; update(); };
 $('print').onclick = () => window.print();
 
@@ -360,7 +388,7 @@ function update() {
   $('print-title').textContent = state.title;
   $('print-summary').textContent = `Speeds in ${state.unit === 'MPH' ? 'miles per hour' : 'kilometres per hour'}; ${START_TEXT()}.`;
   showEntry();
-  for (const id of ['copy-summary', 'print', 'export-sections', 'copy-hovva']) $(id).disabled = !!ask;
+  for (const id of ['copy-summary', 'save-note', 'print', 'export-sections', 'copy-hovva']) $(id).disabled = !!ask;
   if (ask) {
     for (const id of ['cards', 'compare', 'chart', 'table', 'sketch']) $(id).replaceChildren();
     $('total').textContent = ''; $('same').hidden = true;
@@ -384,6 +412,13 @@ $('copy-summary').onclick = async (e) => {
     notes: [`Route length ${fmtDist(sections.reduce((a, s) => a + s.sLength, 0))} m; ${START_TEXT()}. Flat, level, dry road; maximum achievable speeds.`],
   });
   flash(e.target, await copyRich(t));
+};
+$('save-note').onclick = () => {
+  const r = buildRouteSpeeds(state.sections, START())[0];
+  const text = [`Route length ${fmtDist(state.sections.reduce((a, s) => a + s.sLength, 0))} m; ${START_TEXT()}.`, 'Maximum speed at the asset:',
+    ...VEHICLES.map((v) => `${v.name}: ${Math.round(conv(r.exitSpeeds.get(v.id).speed))} ${unitName()}`), sourceLine()].join('\n');
+  const q = new URLSearchParams({ title: state.title ? `VDA: ${state.title}` : 'Vehicle dynamics assessment', url: `${location.origin}/${routeHash(state)}`, text });
+  open(`https://jnote-omega.vercel.app/capture?${q}`, '_blank', 'noopener');
 };
 $('copy-table').onclick = async (e) => {
   const rows = tableRows();

@@ -25,6 +25,7 @@
   <nav><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
 <header class="print-only"><h1 id="print-title"></h1><p id="print-summary"></p><p class="hint" id="print-version"></p></header>
 <main>
+  <p id="opened" class="panel opened d-print-none" role="status" hidden><span></span> <button type="button">Put back the route I had</button></p>
   <div class="d-print-none" id="inputs">
   <section class="panel" id="entry">
     <h2>The route <button id="clear" class="quiet" type="button">Start again</button></h2>
@@ -73,6 +74,7 @@
       <label>Report title <input id="title" maxlength="55" placeholder="Optional"></label>
       <button class="copy" id="copy-summary" type="button">Copy for report</button>
       <button id="print" type="button">Print report</button>
+      <button id="save-note" type="button" data-owner hidden title="Opens Noted and saves these speeds, with a link that reopens this route">Save to notes</button>
     </div></section>
 
   <section class="panel result" id="sketch-panel"><h2>Route sketch <button class="copy d-print-none" id="copy-sketch" type="button">Copy image</button></h2>
@@ -91,6 +93,7 @@
       <li>Results support, but do not replace, a competent specialist assessment.</li>
     </ul></section>
 </main>
+<nav class="toollinks d-print-none" data-owner hidden aria-label="Linked"><a href="https://security-handbook.vercel.app/s/hvm/" target="_blank" rel="noopener">Handbook: vehicle security</a><a href="https://security-handbook.vercel.app/documents/#hvm" target="_blank" rel="noopener">Stored documents</a><a href="https://jnote-omega.vercel.app/?q=vehicle" target="_blank" rel="noopener">My notes</a><a href="https://blast-tool-one.vercel.app/" target="_blank" rel="noopener">Blast Calculator</a></nav>
 <p class="madeby d-print-none">Made by James Norman</p>
 <script type="module" src="src/app.js"></script>
 </body>
