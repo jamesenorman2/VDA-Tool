@@ -12,12 +12,14 @@
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('vda-theme') || 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="products.css">
+<link rel="stylesheet" href="mode.css">
 <script defer src="auth.js"></script>
 </head>
 <body>
 <header class="topbar">
   <div><h1>Tested products <span class="version" id="version"></span></h1></div>
-  <nav><a href="map.html">Map</a><a href="index.html">Route calculator</a><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
+  <div class="mode" role="navigation" aria-label="How to do the assessment"><a href="map.html">By map</a><a href="index.html">Basic calculation</a></div>
+  <nav><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
 <main id="find-page">
   <section class="panel">
     <div id="threat" class="chips" role="group" aria-label="What the barrier must stop"></div>

@@ -12,61 +12,74 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="VDA Tool">
 <script src="install.js"></script>
-<title>VDA Tool – Vehicle Dynamics Assessment</title>
+<title>VDA Tool – Basic calculation</title>
 <script>try { document.documentElement.dataset.theme = localStorage.getItem('vda-theme') || 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }</script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="mode.css">
 <script defer src="auth.js"></script>
 </head>
 <body>
 <header class="d-print-none topbar">
-  <div><h1>Vehicle Dynamics Assessment <span class="version" id="version"></span></h1>
-  <p>Maximum vehicle speeds along an approach route to an asset.</p></div>
-  <nav><a href="products.html" id="to-products">Tested products</a><a href="map.html">Map assessment →</a><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
+  <h1>VDA Tool <span class="version" id="version"></span></h1>
+  <div class="mode" role="navigation" aria-label="How to do the assessment"><a href="map.html">By map</a><a href="index.html" aria-current="page">Basic calculation</a></div>
+  <nav><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav></header>
 <header class="print-only"><h1 id="print-title"></h1><p id="print-summary"></p><p class="hint" id="print-version"></p></header>
 <main>
-  <section class="panel d-print-none" id="settings">
-    <h2>Settings</h2>
-    <fieldset><legend>Speed unit</legend>
-      <label><input type="radio" name="unit" value="KPH"> km/h</label>
-      <label><input type="radio" name="unit" value="MPH"> mph</label></fieldset>
-    <fieldset class="start"><legend>How vehicles pass the start of the route</legend>
-      <label><input type="radio" name="start" value="STANDING"> <b>Standing start</b> – from rest. Put the start where a vehicle can actually be stationary: a parking bay, loading area, queue, stop line or gate.</label>
-      <label><input type="radio" name="start" value="ENTRY"> <b>Entry speed</b> – already moving at
-        <input id="entry-speed" type="number" min="0" step="any" size="4" aria-label="Entry speed"> <span id="entry-unit">km/h</span>, e.g. the speed achievable on the road leading in.</label>
-      <label><input type="radio" name="start" value="ROLLING"> <b>Rolling start</b> – already at top speed, as if the run-up before the start were unlimited. The most conservative; use when the route continues beyond what you have entered.</label>
-      <p class="hint">Rather than guessing a speed, the most defensible approach is usually to extend the route back to where a vehicle could be stationary and use a standing start. The comparison under "Speed at the asset" shows all three.</p></fieldset>
-    <label>Report title <input id="title" maxlength="55" size="40"></label>
-    <button id="print">Print report</button>
-  </section>
-
-  <section class="panel d-print-none" id="entry">
-    <h2>Route sections</h2>
-    <label class="qe"><b>Quick entry</b> – one section per line, in the order you measure them
-      <textarea id="qe" rows="2" spellcheck="false" placeholder="s 45&#10;l 30 25   (left curve: arc length 30 m, radius 25 m)&#10;r 18 40 # High Street"></textarea></label>
-    <p class="hint"><b>s</b> length · <b>l</b>/<b>r</b> arc-length radius · optional units (m, mm, cm, ft, or 45in) · decimals use a dot (commas separate fields) · text after # is the description · Enter adds, Shift+Enter = new line · paste a list to add many. Left/right are the driver's left/right.</p>
-    <p id="qe-status" class="hint" aria-live="polite"></p>
-    <p class="hint">Rows: Enter = next row · Alt+↑/↓ reorder · Alt+Delete remove.</p>
+  <div class="d-print-none" id="inputs">
+  <section class="panel" id="entry">
+    <h2>The route <button id="clear" class="quiet" type="button">Start again</button></h2>
+    <p class="hint">Enter it in the order a vehicle drives it, finishing at the asset. One straight is enough for a quick answer.</p>
     <div class="marker" id="m-top"></div>
     <div id="rows"></div>
     <div class="marker" id="m-bottom"></div>
-    <div class="actions">
-      <button id="add">Add section</button>
-      <button id="export-sections">Download sections (CSV)</button>
-      <button id="copy-hovva" title="Copies the sections starting at the asset, the order NPSA HOVVA uses">Copy for HOVVA (asset first)</button>
-      <button id="clear">Delete all route sections</button>
-      <button id="example">Generate example route</button>
+    <div class="actions" role="group" aria-label="Add the next part of the route">
+      <button type="button" data-add="STRAIGHT">+ Straight</button>
+      <button type="button" data-add="CURVE_LEFT">+ Left bend</button>
+      <button type="button" data-add="CURVE_RIGHT">+ Right bend</button>
     </div>
+    <details class="more"><summary>Type or paste a list, download or copy</summary>
+      <label class="qe"><b>Quick entry</b> – one section per line, in the order you measure them
+        <textarea id="qe" rows="3" spellcheck="false" placeholder="s 45&#10;l 30 25&#10;r 18 40 # High Street"></textarea></label>
+      <p id="qe-status" class="hint" aria-live="polite"></p>
+      <p class="hint"><b>s</b> length · <b>l</b>/<b>r</b> arc length, then radius (left or right as the driver sees it) · units m, mm, cm, ft or 45in · decimals use a dot · text after # is the description · Enter adds, Shift+Enter = new line · paste a list to add many.</p>
+      <p class="hint">In the route list: Enter = next row · Alt+↑/↓ reorder · Alt+Delete remove.</p>
+      <div class="actions">
+        <button id="export-sections">Download sections (CSV)</button>
+        <button id="copy-hovva" title="Copies the sections starting at the asset, the order NPSA HOVVA uses">Copy for HOVVA (asset first)</button>
+        <button id="example">Generate example route</button>
+      </div>
+    </details>
   </section>
 
+  <section class="panel" id="settings">
+    <h2>How the vehicle starts</h2>
+    <div class="starts">
+      <label><input type="radio" name="start" value="STANDING"><span><b>Standing start</b> From rest: a parking bay, queue, stop line or gate.</span></label>
+      <label><input type="radio" name="start" value="ENTRY"><span><b>Entry speed</b> Already moving at <input id="entry-speed" type="number" min="0" step="any" inputmode="decimal" aria-label="Entry speed"> <span id="entry-unit">km/h</span></span></label>
+      <label><input type="radio" name="start" value="ROLLING"><span><b>Rolling start</b> Already at top speed. The most conservative; use when the road carries on beyond what you have entered.</span></label>
+    </div>
+    <p class="hint">Rather than guess a speed, it is usually easier to defend a route taken back to where a vehicle could be stationary, with a standing start.</p>
+  </section>
+  </div>
 
-  <section class="panel" id="sketch-panel"><h2>Route sketch <button class="copy d-print-none" id="copy-sketch" type="button">Copy image</button></h2>
+  <section class="panel" id="summary-panel"><h2>Speed at the asset
+      <span class="unit d-print-none" role="group" aria-label="Speed unit"><label><input type="radio" name="unit" value="KPH"><span>km/h</span></label><label><input type="radio" name="unit" value="MPH"><span>mph</span></label></span></h2>
+    <p id="total" class="hint"></p>
+    <p id="ask" class="ask" aria-live="polite" hidden></p>
+    <div id="cards" class="cards"></div>
+    <p id="same" class="hint" hidden>With a rolling start and no bend tight enough to slow a vehicle, it reaches the asset at top speed however long the route is.</p>
+    <details class="compare" open><summary>Compare start conditions</summary><div id="compare"></div></details>
+    <div class="out d-print-none">
+      <label>Report title <input id="title" maxlength="55" placeholder="Optional"></label>
+      <button class="copy" id="copy-summary" type="button">Copy for report</button>
+      <button id="print" type="button">Print report</button>
+    </div></section>
+
+  <section class="panel result" id="sketch-panel"><h2>Route sketch <button class="copy d-print-none" id="copy-sketch" type="button">Copy image</button></h2>
     <svg id="sketch" role="img" aria-label="Route sketch"></svg>
     <p id="caption" aria-live="polite">&nbsp;</p></section>
-  <section class="panel" id="summary-panel"><h2>Speed at the asset <span id="total" class="hint"></span> <button class="copy d-print-none" id="copy-summary" type="button">Copy for report</button></h2><div id="cards" class="cards"></div>
-    <details class="compare" open><summary>Compare start conditions</summary><div id="compare"></div></details></section>
-
-  <section class="panel" id="chart-panel"><h2>Speed against distance to asset <button class="copy d-print-none" id="copy-chart" type="button">Copy image</button></h2><div id="chart"></div></section>
-  <section class="panel" id="table-panel"><h2>Speeds <button class="copy d-print-none" id="copy-table" type="button">Copy table</button> <button id="export-results" class="d-print-none">Download results (CSV)</button></h2><div id="table"></div></section>
+  <section class="panel result" id="chart-panel"><h2>Speed against distance to asset <button class="copy d-print-none" id="copy-chart" type="button">Copy image</button></h2><div id="chart"></div></section>
+  <section class="panel result" id="table-panel"><h2>Speeds along the route <button class="copy d-print-none" id="copy-table" type="button">Copy table</button> <button id="export-results" class="d-print-none">Download results (CSV)</button></h2><div id="table"></div></section>
   <section class="panel" id="notes"><h2>Assumptions and limitations</h2>
     <ul>
       <li>Estimates of <em>maximum achievable</em> speed on a flat, level, dry road; no gradient, camber, surface or tyre variation, and no driver error.</li>

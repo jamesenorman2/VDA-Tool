@@ -29,6 +29,7 @@ const n = () => state.sections.length;
 const vis = (k) => (fromStart() ? n() - 1 - k : k); // visual position <-> array index (self-inverse)
 const secNo = (i) => (fromStart() ? n() - i : i + 1); // section number in entry order
 const lastIndex = () => (fromStart() ? 0 : n() - 1); // where a newly added row lands (visual bottom)
+const blank = (x) => x == null || Number.isNaN(x) || x === 0; // not filled in yet: asked for, but not an error
 const addSection = (o) => { const s = newSection(o); if (fromStart()) state.sections.unshift(s); else state.sections.push(s); return lastIndex(); };
 const isBlank = () => n() === 1 && state.sections[0].sType === 'STRAIGHT' && !state.sections[0].sLength && !state.sections[0].description;
 
@@ -36,7 +37,7 @@ const isCurve = (s) => s.sType !== 'STRAIGHT';
 const conv = (kph) => (state.unit === 'MPH' ? kph / KPH_PER_MPH : kph);
 const unitName = () => (state.unit === 'MPH' ? 'mph' : 'km/h');
 const fmtDist = (d) => (Math.round(d * 10) / 10).toString();
-const TYPE_NAME = { STRAIGHT: 'Straight', CURVE_LEFT: 'Left curve', CURVE_RIGHT: 'Right curve' };
+const TYPE_NAME = { STRAIGHT: 'Straight', CURVE_LEFT: 'Left bend', CURVE_RIGHT: 'Right bend' };
 
 let active = -1;
 const describe = (s, i) => `Section ${secNo(i)}: ${s.description ? s.description + ' – ' : ''}${TYPE_NAME[s.sType].toLowerCase()}, ${s.sLength} m${isCurve(s) ? `, radius ${s.radius} m` : ''}`;
@@ -55,21 +56,20 @@ function renderRows(focus) {
   $('m-bottom').textContent = fromStart() ? '▲ End of approach route (at asset)' : '▲ Start of approach route';
   let html = '';
   for (let k = 0; k < n(); k++) {
-    const i = vis(k), s = state.sections[i];
+    const i = vis(k), s = state.sections[i], box = (f, name, unit, v) => `<label class="f"><span>${name}</span><input data-f="${f}" type="number" min="0" step="any" inputmode="decimal"${f === 'radius' ? ` max="${MAX_RADIUS}"` : ''} value="${blank(v) ? '' : v}"><i>${unit}</i></label>`;
     html += `
     <div class="row" data-i="${i}">
       <span class="num">${secNo(i)}</span>
       <select data-f="sType" aria-label="Section ${secNo(i)} type">
         <option value="STRAIGHT"${s.sType === 'STRAIGHT' ? ' selected' : ''}>Straight</option>
-        <option value="CURVE_LEFT"${s.sType === 'CURVE_LEFT' ? ' selected' : ''}>Left curve</option>
-        <option value="CURVE_RIGHT"${s.sType === 'CURVE_RIGHT' ? ' selected' : ''}>Right curve</option></select>
-      <input data-f="description" placeholder="Description (optional)" value="${esc(s.description)}">
-      <input data-f="sLength" type="number" min="0" step="any" placeholder="${isCurve(s) ? 'Arc length (m)' : 'Length (m)'}" aria-label="Length in metres" value="${s.sLength}">
-      ${isCurve(s) ? `<input data-f="radius" type="number" min="0" max="${MAX_RADIUS}" step="any" placeholder="Radius (m)" aria-label="Radius in metres" value="${s.radius}">` : '<span></span>'}
+        <option value="CURVE_LEFT"${s.sType === 'CURVE_LEFT' ? ' selected' : ''}>Left bend</option>
+        <option value="CURVE_RIGHT"${s.sType === 'CURVE_RIGHT' ? ' selected' : ''}>Right bend</option></select>
+      <span class="fs">${isCurve(s) ? box('radius', 'Radius', 'm', s.radius) + box('turn', 'Turn', '°', turnOf(s)) : ''}${box('sLength', isCurve(s) ? 'Length round it' : 'Length', 'm', s.sLength)}</span>
+      <input data-f="description" placeholder="Name (optional)" aria-label="Section ${secNo(i)} name" value="${esc(s.description)}">
       <span class="btns">
-        <button data-a="up" title="Move up">↑</button><button data-a="down" title="Move down">↓</button>
-        <button data-a="del" title="Delete">✕</button></span>
-      <div class="info" hidden></div><div class="err" hidden></div>
+        <button data-a="up" title="Move up" aria-label="Move up"${k ? '' : ' disabled'}>↑</button><button data-a="down" title="Move down" aria-label="Move down"${k < n() - 1 ? '' : ' disabled'}>↓</button>
+        <button data-a="del" title="Remove" aria-label="Remove">✕</button></span>
+     <div class="err" hidden></div>
     </div>`;
   }
   $('rows').innerHTML = html;
@@ -78,17 +78,26 @@ function renderRows(focus) {
   setActive(active < n() ? active : -1);
 }
 
+// The angle a bend turns through. Length, radius and turn go together: length = radius x turn (in radians).
+const turnOf = (s) => s.turn ?? (blank(s.radius) || blank(s.sLength) ? null : Math.round((s.sLength / s.radius) * 1800 / Math.PI) / 10);
+// Typing the turn works out the length; typing the length works out the turn.
+function fitBend(i, f) {
+  const s = state.sections[i];
+  if (!isCurve(s) || f === 'description') return;
+  if (f === 'sLength') delete s.turn;
+  if (s.turn > 0 && s.radius > 0) s.sLength = Math.round(s.radius * s.turn * Math.PI / 1.8) / 100;
+  for (const [k, v] of [['sLength', s.sLength], ['turn', turnOf(s)]]) if (k !== f) $('rows').querySelector(`.row[data-i="${i}"] [data-f="${k}"]`).value = blank(v) ? '' : v;
+}
+
 function showErrors(i) {
   const row = $('rows').querySelector(`.row[data-i="${i}"]`);
   if (!row) return;
   const s = state.sections[i], errs = validateSection(s);
+  for (const f in errs) if (blank(s[f])) delete errs[f];
   row.querySelectorAll('input').forEach((inp) => inp.classList.toggle('invalid', !!errs[inp.dataset.f]));
   const e = row.querySelector('.err');
   e.textContent = Object.values(errs).join('. ');
   e.hidden = !e.textContent;
-  const info = row.querySelector('.info');
-  info.textContent = isCurve(s) && !Object.keys(errs).length ? `Turns ${(((s.sLength / s.radius) * 180) / Math.PI).toFixed(1)}° (arc length ÷ radius)` : '';
-  info.hidden = !info.textContent;
 }
 
 function move(i, dir) { // dir is visual: -1 = up the list
@@ -106,13 +115,16 @@ $('rows').addEventListener('input', (e) => {
   const f = e.target.dataset.f;
   if (!f || f === 'sType') return;
   const i = +e.target.closest('.row').dataset.i;
-  state.sections[i][f] = f === 'description' ? e.target.value : e.target.value === '' ? NaN : +e.target.value;
-  showErrors(i); update();
+  state.sections[i][f] = f === 'description' ? e.target.value : e.target.value === '' ? null : +e.target.value;
+  fitBend(i, f); showErrors(i); update();
 });
 $('rows').addEventListener('change', (e) => {
   if (e.target.dataset.f !== 'sType') return;
   const i = +e.target.closest('.row').dataset.i;
-  state.sections[i].sType = e.target.value;
+  const s = state.sections[i];
+  if (!isCurve(s)) s.radius = null; // a straight carries no radius worth keeping
+  s.sType = e.target.value;
+  if (!isCurve(s)) { s.radius = MAX_RADIUS; delete s.turn; }
   renderRows({ i, f: 'sType' }); update();
 });
 $('rows').addEventListener('click', (e) => {
@@ -139,13 +151,18 @@ $('rows').addEventListener('keydown', (e) => {
     e.preventDefault(); remove(i); renderRows({ i: Math.min(i, n() - 1), f }); update();
   }
 });
-$('add').onclick = () => { const ni = addSection(); renderRows({ i: ni, f: 'sLength' }); update(); };
+document.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => {
+  const sType = b.dataset.add, curve = sType !== 'STRAIGHT';
+  if (isBlank()) state.sections = [];
+  const ni = addSection({ sType, radius: curve ? null : MAX_RADIUS });
+  renderRows({ i: ni, f: curve ? 'radius' : 'sLength' }); update();
+}; });
 $('clear').onclick = () => {
-  if (!confirm('Delete all route sections?')) return;
-  state.sections = [newSection()]; renderRows(); update();
+  if (!isBlank() && !confirm('Clear the route and start again?')) return;
+  state.sections = [newSection()]; renderRows({ i: 0, f: 'sLength' }); update();
 };
 $('example').onclick = () => {
-  if (!confirm('This replaces all current route sections with a random example. Continue?')) return;
+  if (!isBlank() && !confirm('This replaces all current route sections with a random example. Continue?')) return;
   const rnd = (a, b) => a + Math.random() * (b - a);
   const streets = ['High', 'Mill', 'Station', 'Church', 'Park', 'Bridge', 'King', 'Queen'];
   const kinds = ['Road', 'Street', 'Lane', 'Avenue', 'Way'];
@@ -312,7 +329,8 @@ function renderTable() {
 function renderCards(sections) {
   const r = buildRouteSpeeds(sections, START())[0];
   $('cards').innerHTML = VEHICLES.map((v) => `<div class="card" style="--c:${v.colour}"><b>${Math.round(conv(r.exitSpeeds.get(v.id).speed))} ${unitName()}</b><span>${esc(v.name)}</span></div>`).join('');
-  $('total').textContent = `· route length ${fmtDist(sections.reduce((t, s) => t + s.sLength, 0))} m · ${START_TEXT()}`;
+  $('total').textContent = `Route length ${fmtDist(sections.reduce((t, s) => t + s.sLength, 0))} m · ${START_TEXT()}`;
+  $('same').hidden = state.start !== 'ROLLING' || VEHICLES.some((v) => r.exitSpeeds.get(v.id).speed < v.plateau);
   const c = compareRows(sections);
   $('compare').innerHTML = `<table><thead><tr>${c.headers.map((h, i) => `<th class="${c.selCol === i ? 'sel' : ''}">${esc(h)}</th>`).join('')}</tr></thead><tbody>${c.rows.map((r) => `<tr>${r.map((v, i) => `<td class="${c.selCol === i ? 'sel' : ''}">${esc(v)}</td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="hint">If the standing and rolling figures are close, the start condition hardly matters for this route. If they differ a lot, the result depends on where you put the start: extend the route back to a real stopping place if you can.</p>`;
@@ -333,14 +351,19 @@ function compareRows(sections) {
 
 function update() {
   save();
-  const bad = state.sections.some((s) => Object.keys(validateSection(s)).length);
+  const wrong = state.sections.some((s) => Object.entries(validateSection(s)).some(([f]) => !blank(s[f])));
+  const gaps = state.sections.some((s) => (isCurve(s) && (blank(s.sLength) || blank(s.radius))) || s.sLength == null);
+  const ask = wrong ? 'Fix the box marked in red to see the speeds.' : gaps ? 'Fill in the empty boxes to see the speeds.'
+    : !state.sections.some((s) => s.sLength > 0) ? 'Enter the length of the route to see the speeds.' : '';
+  document.body.classList.toggle('waiting', !!ask);
+  $('ask').textContent = ask; $('ask').hidden = !ask;
   $('print-title').textContent = state.title;
   $('print-summary').textContent = `Speeds in ${state.unit === 'MPH' ? 'miles per hour' : 'kilometres per hour'}; ${START_TEXT()}.`;
   showEntry();
-  if (bad) {
-    $('cards').innerHTML = '';
-    $('chart').innerHTML = $('table').innerHTML = '<p class="warn">Fix the invalid route sections to update the results.</p>';
-    $('sketch').replaceChildren();
+  for (const id of ['copy-summary', 'print', 'export-sections', 'copy-hovva']) $(id).disabled = !!ask;
+  if (ask) {
+    for (const id of ['cards', 'compare', 'chart', 'table', 'sketch']) $(id).replaceChildren();
+    $('total').textContent = ''; $('same').hidden = true;
     return;
   }
   renderCards(state.sections); renderSketch(state.sections); renderChart(state.sections); renderTable();
