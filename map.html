@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="vendor/maplibre-gl-4.7.1/maplibre-gl.css">
 <link rel="stylesheet" href="map.css">
 <link rel="stylesheet" href="products.css">
+<link rel="stylesheet" href="mode.css">
 </head>
 <body>
 <div id="app">
@@ -26,7 +27,8 @@
         <h1>Map assessment <span class="version" id="version"></span></h1>
         <button id="side-hide" class="icon" type="button" title="Hide the panel (more room for the map)" aria-label="Hide the panel">⟨</button>
       </div>
-      <nav><a href="index.html">Route calculator →</a><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav>
+      <div class="mode" role="navigation" aria-label="How to do the assessment"><a href="map.html" aria-current="page">By map</a><a href="index.html">Basic calculation</a></div>
+      <nav><button id="theme" type="button"></button><span id="vdaUser" class="user"></span></nav>
     </header>
 
     <p id="lock-banner" class="locked-banner" hidden></p>
@@ -223,7 +225,7 @@
       <summary>Assumptions and limitations</summary>
       <div class="body notes">
         <ul>
-          <li>Speeds come from the same engine as the route calculator: fitted acceleration curves per vehicle class (top speed reached after 440 m), cornering at v = √(μ·r·g) capped at each class's slip speed, on a flat, level, dry surface with a perfect driver.</li>
+          <li>Speeds come from the same engine as the basic calculation: fitted acceleration curves per vehicle class (top speed reached after 440 m), cornering at v = √(μ·r·g) capped at each class's slip speed, on a flat, level, dry surface with a perfect driver.</li>
           <li>Braking into a bend is instant and the bend speed is held throughout; vehicles never exceed their class's top speed.</li>
           <li>Everything that is not an obstacle counts as drivable at road grip, including grass, verges and kerbs, which overstates speed there.</li>
           <li>Bends use the largest radius that fits and keeps clear of obstacles (a driver cutting corners). Found vectors keep 1 m clear of obstacles; drawn vectors are taken as drawn.</li>
@@ -250,6 +252,7 @@
   <section id="detail-box" aria-live="polite" aria-label="Selected item"><button id="detail-close" class="icon" type="button" title="Close (Esc)" aria-label="Close">×</button><div id="vec-detail"></div></section>
   <div id="map" aria-label="Map"></div>
   <div id="topbar">
+    <div class="mode" role="navigation" aria-label="How to do the assessment"><a href="map.html" aria-current="page">By map</a><a href="index.html">Basic calculation</a></div>
     <form id="search-form" role="search">
       <input id="search" type="search" autocomplete="off" placeholder="Find a place, postcode or lat, lng" aria-label="Find a place" aria-controls="search-list">
       <ul id="search-list" hidden></ul>

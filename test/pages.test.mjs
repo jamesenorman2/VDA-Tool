@@ -28,3 +28,19 @@ test('no page loads the old sign-in library, and pages with the name line load a
     if (html.includes('id="vdaUser"')) assert.ok(html.includes('src="auth.js"'), f);
   }
 });
+
+test('the switch between map and basic calculation is at the top of every page, and marks where you are', () => {
+  for (const [page, here] of [['map.html', 'By map'], ['index.html', 'Basic calculation'], ['products.html', null]]) {
+    const html = read(page), bars = [...html.matchAll(/<div class="mode".*?<\/div>/g)].map((m) => m[0]);
+    assert.ok(html.includes('href="mode.css"') && bars.length, page);
+    for (const b of bars) {
+      assert.ok(b.includes('href="map.html"') && b.includes('href="index.html"'), page);
+      assert.equal((b.match(/aria-current="page">([^<]*)/) || [])[1] ?? null, here, page);
+    }
+  }
+});
+
+test('every element the calculation page uses is on it', () => {
+  const html = read('index.html');
+  for (const [, id] of read('src/app.js').matchAll(/\$\('([\w-]+)'\)/g)) assert.ok(html.includes(`id="${id}"`), `no #${id}`);
+});

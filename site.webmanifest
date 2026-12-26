@@ -37,11 +37,11 @@
   ],
   "shortcuts": [
     {
-      "name": "Map assessment",
+      "name": "By map",
       "url": "/map.html"
     },
     {
-      "name": "Route calculator",
+      "name": "Basic calculation",
       "url": "/index.html"
     }
   ]

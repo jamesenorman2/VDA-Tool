@@ -7,7 +7,7 @@ classes can reach, with a route sketch, speed-vs-distance chart and speed table.
 Static app (vanilla ES modules, hand-rolled SVG; MapLibre vendored for the map page), hosted on Vercel at https://vda-tool.vercel.app and deployed automatically from `main`.
 
 ```bash
-npm start      # serves http://localhost:8080 (route calculator); map assessment at /map.html
+npm start      # serves http://localhost:8080 (basic calculation); map assessment at /map.html
 npm test       # unit tests for the maths and sketch geometry
 ```
 
